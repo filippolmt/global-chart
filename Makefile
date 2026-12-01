@@ -26,7 +26,7 @@ HELM_API_VERSIONS := --api-versions keda.sh/v1alpha1 \
 KUBE_LINTER_VERSION := v0.8.3
 KUBE_LINTER_IMAGE := ghcr.io/stackrox/kube-linter:$(KUBE_LINTER_VERSION)
 # renovate: datasource=docker depName=jnorwood/helm-docs
-HELM_DOCS_VERSION := v1.14.2
+HELM_DOCS_VERSION := v1.15.1
 HELM_DOCS_IMAGE := jnorwood/helm-docs:$(HELM_DOCS_VERSION)
 # Tag <helm version>-<plugin version>: renovate.json gives it its versioning.
 # renovate: datasource=docker depName=helmunittest/helm-unittest
