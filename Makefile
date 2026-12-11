@@ -38,7 +38,7 @@ KUBECONFORM_VERSION := v0.8.0
 # they changed under a green build. The catalog follows each operator's latest
 # release, not KEDA_VERSION or ESO_VERSION: make e2e-dryrun checks those.
 # renovate: datasource=git-refs depName=https://github.com/datreeio/CRDs-catalog branch=main
-CRDS_CATALOG_REF := e77573f8bd91a04b640a8547b5815a326a1de875
+CRDS_CATALOG_REF := d2e317b7e8745be8edec578f8fab731be1a4a345
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)
 
 # kind (end-to-end install tests)
