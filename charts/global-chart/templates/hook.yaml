@@ -27,8 +27,8 @@
   place with the store copy, before the ExternalSecret copies.
 */ -}}
 {{- $releaseSAs := include "global-chart.releaseServiceAccounts" $root | fromJson }}
-{{- $storeSAs := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
-{{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) }}
+{{- $storeSAs := dict }}
+{{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" (dict "root" $root "store" $storeSAs) | fromJson) }}
 {{- $sa := index $releaseSAs $saName }}
 {{- $hookAnnotations := include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" (ternary "store" "prereq" (hasKey $storeSAs $saName)) "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) }}
 ---

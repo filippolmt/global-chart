@@ -48,12 +48,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Changed
 
 - Regenerated both chart READMEs with helm-docs v1.16.1.
+- `hook.yaml` reads the release secret stores' ServiceAccount consumers from
+  `serviceAccountHookConsumers`, which computes them once per render of the
+  ServiceAccount copies, instead of computing them a second time to pick the
+  `store` role (issue #364). No rendered output changes.
 
 ### Tests
 
 - `make lint-templates` gains `serviceaccount-home`: a template other than
   `_serviceaccount-helpers.tpl` with a top-level `kind: ServiceAccount` line
   fails; every ServiceAccount goes through `renderServiceAccount` (#359 retro).
+- `secretstore-copy_test.yaml` pins the mixed ServiceAccount copy: a hook runs
+  as the ServiceAccount a release secret store's copy authenticates as, and one
+  copy renders, at the store row, with the union of both sources' phases
+  (issue #364).
 
 ## [5.0.0] — 2026-11-13
 
