@@ -168,9 +168,9 @@ Read the pointer before changing the domain it names.
 
 ### Resource Naming Limits
 
-Kubernetes caps a name at 63 characters, so most resources truncate there. Five
+Kubernetes caps a name at 63 characters, so most resources truncate there. Eight
 exceptions, each owned by a name helper in `_helpers.tpl` (the StatefulSet's by
-`validateStatefulSets`):
+`validateStatefulSets`, the two key-named ones by `values.schema.json`):
 
 | Resource | Limit |
 |----------|-------|
@@ -179,6 +179,9 @@ exceptions, each owned by a name helper in `_helpers.tpl` (the StatefulSet's by
 | `mountedConfigFiles` `name` | 52, DNS-1123 label, enforced by `values.schema.json` — it feeds the pod volume name, and a volume name is a DNS-1123 *label* |
 | Mounted config file ConfigMap | Not truncated at all: a ConfigMap name is a DNS *subdomain*, so it has room the volume does not. Truncating would manufacture the collision `validateNameCollisions` exists to catch |
 | Basic Auth Secret | Not truncated, for the same reason: `<route name>-basic-auth`, a DNS subdomain, on a route name of at most 63 |
+| Release secret store | 253: its `secretStores` key, verbatim, a DNS subdomain enforced by `values.schema.json` (ADR 0025) |
+| Store copy (`secretStoreHookName`) | 253: `<key>-hook`, truncated as a DNS subdomain; a key at the limit truncates back onto the store, which `validateNameCollisions` catches |
+| Role copy (`rbacRoleHookName`) | 253: `<role name>-hook`, truncated as a DNS subdomain, for the same reason |
 
 ## Coding standards
 
