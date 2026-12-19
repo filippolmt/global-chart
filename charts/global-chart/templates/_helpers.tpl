@@ -222,6 +222,17 @@ Usage: {{ include "global-chart.rbacRoleHookName" $role.name }}
 {{- end }}
 
 {{/*
+Name of the hook-prerequisite copy of a release secret store (ADR 0025): its
+key plus "-hook", truncated to 253 like the Role copy's, a SecretStore name
+being a DNS subdomain. A key at the limit truncates back onto the store;
+validateNameCollisions catches it.
+Usage: {{ include "global-chart.secretStoreHookName" $storeKey }}
+*/}}
+{{- define "global-chart.secretStoreHookName" -}}
+{{- include "global-chart.truncName" (list (printf "%s-hook" .) 253) -}}
+{{- end }}
+
+{{/*
 Hook-specific labels: do not include selectorLabels so hooks don't match workload/HPA selectors.
 Base labels without component (used when component is added separately).
 */}}

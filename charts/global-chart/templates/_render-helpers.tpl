@@ -976,15 +976,57 @@ Params:
 {{- end }}
 
 {{/*
+Whether a store reference ({kind, name}) names a release secret store (ADR
+0025): kind SecretStore, or unset, which ESO defaults to SecretStore, and a
+name that is a key of secretStores holding an entry. The one match by which
+the chart recognises its own store, for the store copy's consumers
+(externalSecretReleaseStores) and the ExternalSecret copy that names the
+store copy (renderExternalSecretSpec) alike. Returns "true" or "".
+Params: root · ref.
+*/}}
+{{- define "global-chart.isReleaseSecretStoreRef" -}}
+{{- $ref := default (dict) .ref -}}
+{{- if and (eq (toString (default "SecretStore" $ref.kind)) "SecretStore") $ref.name -}}
+{{- include "global-chart.isNonEmptyEntry" (index (default (dict) .root.Values.secretStores) (toString $ref.name)) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The release secret stores an externalSecrets entry reads (ADR 0025): the
+spec-level secretstore and every dataFrom[].sourceRef.storeRef that
+isReleaseSecretStoreRef matches, each once. JSON list of store keys.
+Params: root · secret (the externalSecrets entry, may be nil).
+Usage: {{ include "global-chart.externalSecretReleaseStores" (dict "root" $root "secret" $secret) | fromJsonArray }}
+*/}}
+{{- define "global-chart.externalSecretReleaseStores" -}}
+{{- $root := .root -}}
+{{- $secret := default (dict) .secret -}}
+{{- $refs := list $secret.secretstore -}}
+{{- range $item := (default (list) $secret.dataFrom) -}}
+{{- $refs = append $refs (default (dict) (default (dict) $item).sourceRef).storeRef -}}
+{{- end -}}
+{{- $out := list -}}
+{{- range $ref := $refs -}}
+{{- if include "global-chart.isReleaseSecretStoreRef" (dict "root" $root "ref" $ref) -}}
+{{- $out = append $out (toString $ref.name) -}}
+{{- end -}}
+{{- end -}}
+{{- $out | uniq | toJson -}}
+{{- end }}
+
+{{/*
 The spec body of an ExternalSecret, at indent 0, with the validation of its
 values. Single home for the real ExternalSecret and its hook-prerequisite copy
 (ADR 0007): a copy that re-derived the body inline would diverge in silence,
 for the reason ADR 0005 gives for the ConfigMap/Secret copies.
-Knows nothing about hooks: the copy's two differences arrive as overrides.
+Knows nothing about hooks: the copy's three differences arrive as overrides.
 Params:
   root, key, secret - the chart context, the externalSecrets key and its map
   targetName        - optional; overrides target.name (the copy's own Secret)
   creationPolicy    - optional; overrides target.creationPolicy (the copy's Owner)
+  storeCopies       - optional; true names, in every store reference that
+                      isReleaseSecretStoreRef matches, the store's copy
+                      (secretStoreHookName) instead (ADR 0025)
 */}}
 {{- define "global-chart.renderExternalSecretSpec" -}}
 {{- $key := .key -}}
@@ -1043,8 +1085,18 @@ data:
   {{- end }}
 {{- end }}
 {{- if $hasDataFrom }}
+{{- $dataFrom := $secret.dataFrom }}
+{{- if .storeCopies }}
+{{- $dataFrom = deepCopy $secret.dataFrom }}
+{{- range $item := $dataFrom }}
+{{- $storeRef := (default (dict) $item.sourceRef).storeRef }}
+{{- if include "global-chart.isReleaseSecretStoreRef" (dict "root" $.root "ref" $storeRef) }}
+{{- $_ := set $storeRef "name" (include "global-chart.secretStoreHookName" (toString $storeRef.name)) }}
+{{- end }}
+{{- end }}
+{{- end }}
 dataFrom:
-  {{- include "global-chart.toYamlWithoutNulls" $secret.dataFrom | nindent 2 }}
+  {{- include "global-chart.toYamlWithoutNulls" $dataFrom | nindent 2 }}
 {{- end }}
 {{- else }}
 {{- $remote := required (printf "externalSecrets.%s.remote: mandatory" $key) $secret.remote }}
@@ -1062,7 +1114,11 @@ refreshInterval: {{ ternary $secret.refreshInterval "1h" (eq (include "global-ch
 {{- if or (not $selfContainedDataFrom) $secretStore }}
 secretStoreRef:
   kind: {{ required (printf "externalSecrets.%s.secretstore.kind: mandatory" $key) $secretStore.kind | quote }}
-  name: {{ required (printf "externalSecrets.%s.secretstore.name: mandatory" $key) $secretStore.name | quote }}
+  {{- $storeName := required (printf "externalSecrets.%s.secretstore.name: mandatory" $key) $secretStore.name }}
+  {{- if and .storeCopies (include "global-chart.isReleaseSecretStoreRef" (dict "root" .root "ref" $secretStore)) }}
+  {{- $storeName = include "global-chart.secretStoreHookName" (toString $storeName) }}
+  {{- end }}
+  name: {{ $storeName | quote }}
 {{- end }}
 target:
   creationPolicy: {{ default (include "global-chart.externalSecretCreationPolicy" $secret) .creationPolicy | quote }}

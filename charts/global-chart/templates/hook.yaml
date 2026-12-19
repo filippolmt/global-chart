@@ -22,9 +22,12 @@
   #141). It carries the real SA's annotations and automount, but an identity
   keyed on the SA name (Workload Identity, IRSA) does not reach it.
   One copy per SA, whatever the number of hooks and their scope: phases
-  aggregated, weight from the earliest consumer, role prereq.
+  aggregated, weight from the earliest consumer, role prereq, or store for the
+  SA a release secret store's copy authenticates as (ADR 0025), so it is in
+  place with the store copy, before the ExternalSecret copies.
 */ -}}
 {{- $releaseSAs := include "global-chart.releaseServiceAccounts" $root | fromJson }}
+{{- $storeSAs := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
 {{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) }}
 {{- $sa := index $releaseSAs $saName }}
 ---
@@ -39,7 +42,7 @@ metadata:
     {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $sa.annotations)) }}
     {{- . | nindent 4 }}
     {{- end }}
-    {{- include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" "prereq" "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) | nindent 4 }}
+    {{- include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" (ternary "store" "prereq" (hasKey $storeSAs $saName)) "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) | nindent 4 }}
 automountServiceAccountToken: {{ $sa.automount }}
 {{- end }}
 

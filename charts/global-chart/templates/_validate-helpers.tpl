@@ -603,6 +603,12 @@ Called from validate.yaml.
 {{- range $saName, $_ := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) -}}
   {{- include "global-chart.registerSAName" (dict "names" $saNames "sa" (dict "create" true "name" (include "global-chart.serviceAccountCopyName" (dict "root" $root "name" $saName))) "owner" (printf "%s (hook prerequisite copy)" (index $releaseSAs $saName).owner) "hint" (replace "(ADR 0010)" "(ADR 0011)" $copyHint)) -}}
 {{- end -}}
+{{- /* 9. The hook-prerequisite copy of a release secret store (ADR 0025),
+       under the same rule: <key>-hook lands on another store's key, or a key
+       at 253 truncates back onto its own. Its ServiceAccount copy is in 8. */ -}}
+{{- range $key, $_ := (include "global-chart.secretStoreHookConsumers" $root | fromJson) -}}
+  {{- include "global-chart.registerName" (dict "names" $storeNames "kind" "SecretStore" "name" (include "global-chart.secretStoreHookName" $key) "owner" (printf "secretStores.%s (hook prerequisite copy)" $key) "hint" (replace "(ADR 0010)" "(ADR 0025)" $copyHint)) -}}
+{{- end -}}
 
 {{- end }}
 

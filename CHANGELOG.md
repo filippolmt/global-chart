@@ -24,6 +24,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   external-secrets.io/v1/SecretStore`. A created ServiceAccount whose name
   another resource of the release creates fails the render. New scenario
   `tests/secretstore.yaml`.
+- **Hook prerequisite copies of a release secret store** (issue #362, ADR
+  0025): a copy-reading hook (`pre-install`, `pre-upgrade`, `pre-rollback`,
+  `post-delete`) whose ExternalSecret copy reads a release secret store now
+  finds the store on the first install. The chart emits a store copy
+  `<store>-hook`, with the union of its consumers' phases, and the
+  ExternalSecret copy names it in `secretstore` and in every
+  `dataFrom[].sourceRef.storeRef` that names a release secret store; every
+  other store reference is unchanged. The store copy authenticates as the
+  ServiceAccount copy `<sa>-hook` when the release creates the ServiceAccount,
+  and as the original with `serviceAccount.create: false`. A new role table
+  row puts the store copy and its ServiceAccount copy at Job − 8, before the
+  ExternalSecret copies at Job − 7, with the `prereq` delete policy. **IAM:**
+  with a release-created ServiceAccount the hook phase authenticates as
+  `<sa>-hook`, whose GCP principal needs the same Secret Manager role as
+  `<sa>`; `create: false` avoids the second binding. A store copy whose name
+  lands on another store fails the render. `tests/secretstore.yaml` gains a
+  `pre-install` hook reading both stores.
 
 ### Changed
 

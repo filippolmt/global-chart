@@ -205,7 +205,8 @@ Every ServiceAccount the release itself creates, by name: the one scan behind
 the hook-prerequisite copy of a SA (ADR 0010, ADR 0011). Such a SA is a normal
 resource, absent during the phases hookReadsPrereqCopy names, so a hook bound
 to it runs as its copy. The sources are an enabled workload, an rbacs.roles
-entry and a cronjob of either scope that creates its own SA. A hook's own SA is
+entry, a cronjob of either scope that creates its own SA, and a release secret
+store (ADR 0025), whose copy authenticates as the SA's copy. A hook's own SA is
 not one: it is itself a hook resource, in place before its Job.
 Returns JSON: SA name -> {automount, annotations, owner, deploymentName} —
 what the copy carries, the values path validateNameCollisions blames, and the
@@ -246,6 +247,14 @@ Usage: {{ $releaseSAs := include "global-chart.releaseServiceAccounts" $root | f
   {{- $sa := include "global-chart.rbacServiceAccount" $role | fromJson -}}
   {{- if and (include "global-chart.isNamedEntry" $role) $sa.create -}}
     {{- $_ := set $out $sa.name (dict "automount" $sa.automount "annotations" $sa.annotations "owner" (printf "rbacs.roles[%d] ('%s')" $i $role.name) "deploymentName" "") -}}
+  {{- end -}}
+{{- end -}}
+{{- range $key, $store := $root.Values.secretStores -}}
+  {{- if include "global-chart.isNonEmptyEntry" $store -}}
+    {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $key "store" $store) | fromJson -}}
+    {{- if $sa.create -}}
+      {{- $_ := set $out $sa.name (dict "automount" $sa.automount "annotations" $sa.annotations "owner" (printf "secretStores.%s.serviceAccount" $key) "deploymentName" "") -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- toJson $out -}}

@@ -102,6 +102,13 @@ the IAM binding on `…/sa/<name>` is keyed on it; the chart creates that
 ServiceAccount unless `create: false`, and writes the store's
 `serviceAccountRef` itself, so `provider` never names one.
 
+A hook that reads an ExternalSecret copy in a `pre-*` or `post-delete` phase
+reads the store through a copy too, `<store>-hook`: the store itself is a
+normal resource, absent then. With a release-created ServiceAccount that copy
+authenticates as `<sa>-hook`, so the GCP principal `…/sa/<sa>-hook` needs the
+same Secret Manager role as `…/sa/<sa>`. With `create: false` it authenticates
+as the existing ServiceAccount, and one binding serves both phases.
+
 **A helper that runs for the whole job is a native sidecar**: an entry of the
 job's own `initContainers` with `restartPolicy: Always`, such as a database
 proxy next to a migration. The Job completes when the main container exits,
