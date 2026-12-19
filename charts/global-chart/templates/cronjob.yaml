@@ -21,18 +21,7 @@
 {{- $saName := $sa.name }}
 {{- if $sa.create }}
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ $saName | quote }}
-  namespace: {{ $root.Release.Namespace | quote }}
-  labels:
-    {{- include "global-chart.labels" $root | nindent 4 }}
-  {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $sa.annotations)) }}
-  annotations:
-    {{- . | nindent 4 }}
-  {{- end }}
-automountServiceAccountToken: {{ $sa.automount }}
+{{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $saName "sa" $sa "labels" (include "global-chart.labels" $root)) }}
 {{- end }}
 ---
 apiVersion: batch/v1
@@ -85,25 +74,11 @@ spec:
 {{- /* ServiceAccount: explicit > inherited from workload > default (see jobServiceAccount helper) */ -}}
 {{- $sa := include "global-chart.jobServiceAccount" (dict "root" $root "job" $job "deploy" $deploy "deployName" $deployName "jobFullname" $jobFullname "errCtx" $errCtx) | fromJson -}}
 {{- $saName := $sa.name -}}
-{{- $saCreate := $sa.create -}}
-{{- $saAutomount := $sa.automount -}}
-{{- $saAnnotations := $sa.annotations -}}
 
 {{- /* Create SA only if needed (not using workload's or explicit existing) */ -}}
-{{- if $saCreate }}
+{{- if $sa.create }}
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ $saName | quote }}
-  namespace: {{ $root.Release.Namespace | quote }}
-  labels:
-    {{- include "global-chart.deploymentLabels" (dict "root" $root "deploymentName" $deployName) | nindent 4 }}
-  {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $saAnnotations)) }}
-  annotations:
-    {{- . | nindent 4 }}
-  {{- end }}
-automountServiceAccountToken: {{ $saAutomount }}
+{{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $saName "sa" $sa "labels" (include "global-chart.deploymentLabels" (dict "root" $root "deploymentName" $deployName))) }}
 {{ end -}}
 
 {{- $deployFullname := include "global-chart.deploymentFullname" (dict "root" $root "deploymentName" $deployName) -}}

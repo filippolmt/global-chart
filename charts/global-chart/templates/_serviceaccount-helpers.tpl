@@ -35,6 +35,8 @@ time.
   path can use the contradictory values before the check has run. Same reason
   jobImageSource owns its fromWorkload fail.
 The names these default to come from the naming helpers in _helpers.tpl.
+renderServiceAccount renders the manifest of every SA the chart creates, the
+hook copies included.
 */}}
 
 {{/*
@@ -354,4 +356,34 @@ Usage: {{ $saName := include "global-chart.hookServiceAccountName" (dict "root" 
 */}}
 {{- define "global-chart.hookServiceAccountName" -}}
 {{- ternary (include "global-chart.serviceAccountCopyName" (dict "root" .root "name" .sa.name)) .sa.name (eq (include "global-chart.hookReadsServiceAccountCopy" .) "true") -}}
+{{- end -}}
+
+{{/*
+The manifest of a ServiceAccount the chart creates, and of its hook copies: the
+one body every template renders it from — serviceaccount.yaml, rbac.yaml,
+cronjob.yaml, secretstore.yaml and hook.yaml. The copies used to be written
+inline, five times over, and drifted: the store's SA once rendered without
+automountServiceAccountToken. The caller keeps the `---`, its own labels and,
+for a hook resource, the hook annotations, which come from the role table
+(hookAnnotations), never from here.
+Params: root · name · sa (a resolver's result, or a releaseServiceAccounts
+entry: automount, annotations) · labels (rendered) · hookAnnotations (optional,
+rendered by hookAnnotations; set, the annotations block always renders).
+Usage: {{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $name "sa" $sa "labels" (include "global-chart.labels" $root)) }}
+*/}}
+{{- define "global-chart.renderServiceAccount" -}}
+{{- $root := .root -}}
+{{- $annotations := list (include "global-chart.renderAnnotations" (dict "root" $root "own" .sa.annotations)) (default "" .hookAnnotations) | compact | join "\n" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .name | quote }}
+  namespace: {{ $root.Release.Namespace | quote }}
+  labels:
+    {{- .labels | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: {{ .sa.automount }}
 {{- end -}}
