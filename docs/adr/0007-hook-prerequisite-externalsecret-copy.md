@@ -49,6 +49,8 @@ so the user never writes a generated name.
   The `spec` body moves into one helper that both `externalsecret.yaml` and the copy
   call, for the reason in ADR 0005: a copy that re-derives the body inline diverges in
   silence.
+  *Amended by ADR 0025:* a third change: a store reference that names a release
+  secret store (`secretStoreRef`, or a `dataFrom` item's `storeRef`) names its copy.
 - **Lifecycle.** The copy takes the `prereq` row of the role table in
   `hookAnnotations`: weight Job − 7, `before-hook-creation,hook-succeeded`. No new row.
   *Amended by ADR 0015:* the row now adds `hook-failed`.
