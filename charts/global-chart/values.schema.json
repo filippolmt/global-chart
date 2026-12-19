@@ -789,7 +789,7 @@
               "maxLength": 253
             },
             "create": {
-              "description": "Create the ServiceAccount, with the chart's labels and no workload's. Defaults to true; false binds a ServiceAccount that exists outside the release.",
+              "description": "Create the ServiceAccount, with the chart's labels and no workload's. Defaults to true; false binds a ServiceAccount the entry does not create: one outside the release, used as is by the store's hook copy, or one another entry creates, such as a workload's, whose copy <name>-hook the store's hook copy authenticates as.",
               "type": "boolean"
             },
             "annotations": {

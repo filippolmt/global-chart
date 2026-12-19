@@ -13,7 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   Each key renders a namespaced `SecretStore` (`external-secrets.io/v1`) of
   that name, verbatim, on GCP Secret Manager with Workload Identity, and, with
   `serviceAccount.create` (default true), the ServiceAccount it authenticates
-  as, under `serviceAccount.name`, with the chart's labels and no workload's.
+  as, under `serviceAccount.name`, with the chart's labels and no workload's
+  and `automountServiceAccountToken: true`, as its hook copy carries.
   The chart writes `auth.workloadIdentity.serviceAccountRef` from that name.
   An `externalSecrets` entry reads the store through `secretstore: { kind:
   SecretStore, name: <key> }`. The schema closes the entry and `gcpsm` in
@@ -33,12 +34,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   `dataFrom[].sourceRef.storeRef` that names a release secret store; every
   other store reference is unchanged. The store copy authenticates as the
   ServiceAccount copy `<sa>-hook` when the release creates the ServiceAccount,
-  and as the original with `serviceAccount.create: false`. A new role table
+  and as the original when it does not (`serviceAccount.create: false` on a
+  ServiceAccount no other entry of the release creates). A new role table
   row puts the store copy and its ServiceAccount copy at Job − 8, before the
   ExternalSecret copies at Job − 7, with the `prereq` delete policy. **IAM:**
   with a release-created ServiceAccount the hook phase authenticates as
   `<sa>-hook`, whose GCP principal needs the same Secret Manager role as
-  `<sa>`; `create: false` avoids the second binding. A store copy whose name
+  `<sa>`; `create: false` avoids the second binding only for a ServiceAccount
+  the release does not create elsewhere. A store copy whose name
   lands on another store fails the render. `tests/secretstore.yaml` gains a
   `pre-install` hook reading both stores.
 

@@ -106,8 +106,10 @@ A hook that reads an ExternalSecret copy in a `pre-*` or `post-delete` phase
 reads the store through a copy too, `<store>-hook`: the store itself is a
 normal resource, absent then. With a release-created ServiceAccount that copy
 authenticates as `<sa>-hook`, so the GCP principal `…/sa/<sa>-hook` needs the
-same Secret Manager role as `…/sa/<sa>`. With `create: false` it authenticates
-as the existing ServiceAccount, and one binding serves both phases.
+same Secret Manager role as `…/sa/<sa>`. With `create: false` naming a
+ServiceAccount the release does not create, it authenticates as that one, as
+is, and one binding serves both phases. A `create: false` naming one the
+release creates elsewhere, such as a workload's, still gets `<sa>-hook`.
 
 **A helper that runs for the whole job is a native sidecar**: an entry of the
 job's own `initContainers` with `restartPolicy: Always`, such as a database
