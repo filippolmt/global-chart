@@ -7,6 +7,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- **Release secret stores** (issue #361, ADR 0025): a root map `secretStores`.
+  Each key renders a namespaced `SecretStore` (`external-secrets.io/v1`) of
+  that name, verbatim, on GCP Secret Manager with Workload Identity, and, with
+  `serviceAccount.create` (default true), the ServiceAccount it authenticates
+  as, under `serviceAccount.name`, with the chart's labels and no workload's
+  and `automountServiceAccountToken: true`, as its hook copy carries.
+  The chart writes `auth.workloadIdentity.serviceAccountRef` from that name.
+  An `externalSecrets` entry reads the store through `secretstore: { kind:
+  SecretStore, name: <key> }`. The schema closes the entry and `gcpsm` in
+  full: `gcpsm` is the only provider, `workloadIdentity` the only auth,
+  `serviceAccountRef` is rejected, `serviceAccount.name` is required and
+  `secretVersionSelectionPolicy` takes `LatestOrFail` or `LatestOrFetch`. The
+  store needs the SecretStore CRD: an offline render takes `--api-versions
+  external-secrets.io/v1/SecretStore`. A created ServiceAccount whose name
+  another resource of the release creates fails the render. New scenario
+  `tests/secretstore.yaml`.
+- **Hook prerequisite copies of a release secret store** (issue #362, ADR
+  0025): a copy-reading hook (`pre-install`, `pre-upgrade`, `pre-rollback`,
+  `post-delete`) whose ExternalSecret copy reads a release secret store now
+  finds the store on the first install. The chart emits a store copy
+  `<store>-hook`, with the union of its consumers' phases, and the
+  ExternalSecret copy names it in `secretstore` and in every
+  `dataFrom[].sourceRef.storeRef` that names a release secret store; every
+  other store reference is unchanged. The store copy authenticates as the
+  ServiceAccount copy `<sa>-hook` when the release creates the ServiceAccount,
+  and as the original when it does not (`serviceAccount.create: false` on a
+  ServiceAccount no other entry of the release creates). A new role table
+  row puts the store copy and its ServiceAccount copy at Job − 8, before the
+  ExternalSecret copies at Job − 7, with the `prereq` delete policy. **IAM:**
+  with a release-created ServiceAccount the hook phase authenticates as
+  `<sa>-hook`, whose GCP principal needs the same Secret Manager role as
+  `<sa>`; `create: false` avoids the second binding only for a ServiceAccount
+  the release does not create elsewhere. A store copy whose name
+  lands on another store fails the render. `tests/secretstore.yaml` gains a
+  `pre-install` hook reading both stores.
+
 ### Changed
 
 - Regenerated both chart READMEs with helm-docs v1.16.1.

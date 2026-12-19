@@ -114,6 +114,8 @@ CANDIDATES = {
     "/properties/httpRoutes/propertyNames": NAMING_KEY,
     "/properties/tcpRoutes/propertyNames": NAMING_KEY,
     "/properties/udpRoutes/propertyNames": NAMING_KEY,
+    "/properties/secretStores/propertyNames": NAMING_KEY,
+    "/$defs/secretStore/properties/serviceAccount/properties/name": [SUBDOMAIN_253],
 }
 PDB_PATTERNS = ["/$defs/pdb/properties/minAvailable/oneOf/1", "/$defs/pdb/properties/maxUnavailable/oneOf/1"]
 

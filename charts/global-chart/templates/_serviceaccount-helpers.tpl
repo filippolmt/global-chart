@@ -20,6 +20,9 @@ time.
   serviceAccountCopyName is the SA a copy binds, hookReadsServiceAccountCopy
   decides whether a hook runs as the copy, and hookServiceAccountName is the SA
   a hook's pod runs as, the copy's included.
+- secretStoreServiceAccount: the SA a release secret store authenticates as
+  (ADR 0025). Its name is required and never generated: the IAM binding is
+  keyed on it.
 - jobServiceAccount: a hook or cronjob, both scopes. Its `create` and name keep
   their own chain: `create` defaults to "only when nothing else names a SA", not
   true. Its `automount` and annotations first fall back to the job-level
@@ -32,6 +35,8 @@ time.
   path can use the contradictory values before the check has run. Same reason
   jobImageSource owns its fromWorkload fail.
 The names these default to come from the naming helpers in _helpers.tpl.
+renderServiceAccount renders the manifest of every SA the chart creates, the
+hook copies included.
 */}}
 
 {{/*
@@ -78,6 +83,18 @@ Usage: {{ include "global-chart.rbacServiceAccount" $role | fromJson }}
 {{- else -}}
 {{- dict | toJson -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+ServiceAccount of a secretStores entry (ADR 0025): serviceAccount.name
+verbatim, created unless create is false. The name has no default, so a
+missing one fails naming it.
+Usage: {{ include "global-chart.secretStoreServiceAccount" (dict "key" $name "store" $store) | fromJson }}
+*/}}
+{{- define "global-chart.secretStoreServiceAccount" -}}
+{{- $sa := default (dict) .store.serviceAccount -}}
+{{- $_ := required (printf "secretStores.%s.serviceAccount.name: mandatory" .key) $sa.name -}}
+{{- include "global-chart.resolveServiceAccount" (dict "sa" $sa "defaultName" "") -}}
 {{- end }}
 
 {{/*
@@ -190,7 +207,8 @@ Every ServiceAccount the release itself creates, by name: the one scan behind
 the hook-prerequisite copy of a SA (ADR 0010, ADR 0011). Such a SA is a normal
 resource, absent during the phases hookReadsPrereqCopy names, so a hook bound
 to it runs as its copy. The sources are an enabled workload, an rbacs.roles
-entry and a cronjob of either scope that creates its own SA. A hook's own SA is
+entry, a cronjob of either scope that creates its own SA, and a release secret
+store (ADR 0025), whose copy authenticates as the SA's copy. A hook's own SA is
 not one: it is itself a hook resource, in place before its Job.
 Returns JSON: SA name -> {automount, annotations, owner, deploymentName} —
 what the copy carries, the values path validateNameCollisions blames, and the
@@ -231,6 +249,14 @@ Usage: {{ $releaseSAs := include "global-chart.releaseServiceAccounts" $root | f
   {{- $sa := include "global-chart.rbacServiceAccount" $role | fromJson -}}
   {{- if and (include "global-chart.isNamedEntry" $role) $sa.create -}}
     {{- $_ := set $out $sa.name (dict "automount" $sa.automount "annotations" $sa.annotations "owner" (printf "rbacs.roles[%d] ('%s')" $i $role.name) "deploymentName" "") -}}
+  {{- end -}}
+{{- end -}}
+{{- range $key, $store := $root.Values.secretStores -}}
+  {{- if include "global-chart.isNonEmptyEntry" $store -}}
+    {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $key "store" $store) | fromJson -}}
+    {{- if $sa.create -}}
+      {{- $_ := set $out $sa.name (dict "automount" $sa.automount "annotations" $sa.annotations "owner" (printf "secretStores.%s.serviceAccount" $key) "deploymentName" "") -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- toJson $out -}}
@@ -330,4 +356,34 @@ Usage: {{ $saName := include "global-chart.hookServiceAccountName" (dict "root" 
 */}}
 {{- define "global-chart.hookServiceAccountName" -}}
 {{- ternary (include "global-chart.serviceAccountCopyName" (dict "root" .root "name" .sa.name)) .sa.name (eq (include "global-chart.hookReadsServiceAccountCopy" .) "true") -}}
+{{- end -}}
+
+{{/*
+The manifest of a ServiceAccount the chart creates, and of its hook copies: the
+one body every template renders it from — serviceaccount.yaml, rbac.yaml,
+cronjob.yaml, secretstore.yaml and hook.yaml. The copies used to be written
+inline, five times over, and drifted: the store's SA once rendered without
+automountServiceAccountToken. The caller keeps the `---`, its own labels and,
+for a hook resource, the hook annotations, which come from the role table
+(hookAnnotations), never from here.
+Params: root · name · sa (a resolver's result, or a releaseServiceAccounts
+entry: automount, annotations) · labels (rendered) · hookAnnotations (optional,
+rendered by hookAnnotations; set, the annotations block always renders).
+Usage: {{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $name "sa" $sa "labels" (include "global-chart.labels" $root)) }}
+*/}}
+{{- define "global-chart.renderServiceAccount" -}}
+{{- $root := .root -}}
+{{- $annotations := list (include "global-chart.renderAnnotations" (dict "root" $root "own" .sa.annotations)) (default "" .hookAnnotations) | compact | join "\n" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .name | quote }}
+  namespace: {{ $root.Release.Namespace | quote }}
+  labels:
+    {{- .labels | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: {{ .sa.automount }}
 {{- end -}}

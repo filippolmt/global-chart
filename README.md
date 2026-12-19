@@ -28,7 +28,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
   - Hook prerequisite ConfigMap/Secret are created automatically with correct weight ordering
   - A `pre-*` or `post-delete` hook can read a Secret produced by the release's own `externalSecrets`: reference it by key (see [Reading an ExternalSecret from a hook](#reading-an-externalsecret-from-a-hook))
 - **Secret management**
-  ExternalSecret resources with required field validation to avoid silent misconfigurations. Each entry maps a single remote key (`remote`/`secretkey`), many keys into one Secret via a `data` list, or pulls in bulk via `dataFrom` (`extract`/`find`).
+  ExternalSecret resources with required field validation to avoid silent misconfigurations. Each entry maps a single remote key (`remote`/`secretkey`), many keys into one Secret via a `data` list, or pulls in bulk via `dataFrom` (`extract`/`find`). `secretStores` renders a *release secret store*: a namespaced `SecretStore` on GCP Secret Manager with Workload Identity, named after its key, and the ServiceAccount it authenticates as (ADR 0025). A `pre-*` or `post-delete` hook that reads it gets a copy, `<store>-hook`, which with a release-created ServiceAccount authenticates as `<sa>-hook`: that name needs its own IAM binding, which `serviceAccount.create: false` avoids when no other entry of the release creates that ServiceAccount; offline, `helm template` needs `--api-versions external-secrets.io/v1/SecretStore`.
 - **RBAC**
   Create Roles, ServiceAccounts, and RoleBindings for fine-grained access control.
 - **Global values**
@@ -718,6 +718,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `hook-only.yaml`                 | Hooks without a workload                                                                  |
 | `externalsecret-only.yaml`       | ExternalSecrets only                                                                      |
 | `externalsecret-hooks.yaml`      | ExternalSecrets read by hooks (hook-prerequisite copy) and cronjobs                       |
+| `secretstore.yaml`               | Release secret stores (created and bound ServiceAccount) read by ExternalSecrets          |
 | `ingress-custom.yaml`            | Ingress with workload reference                                                           |
 | `external-ingress.yaml`          | Ingress pointing to external service                                                      |
 | `httproute-basic.yaml`           | Gateway API HTTPRoute, plain backend                                                      |

@@ -22,25 +22,17 @@
   #141). It carries the real SA's annotations and automount, but an identity
   keyed on the SA name (Workload Identity, IRSA) does not reach it.
   One copy per SA, whatever the number of hooks and their scope: phases
-  aggregated, weight from the earliest consumer, role prereq.
+  aggregated, weight from the earliest consumer, role prereq, or store for the
+  SA a release secret store's copy authenticates as (ADR 0025), so it is in
+  place with the store copy, before the ExternalSecret copies.
 */ -}}
 {{- $releaseSAs := include "global-chart.releaseServiceAccounts" $root | fromJson }}
+{{- $storeSAs := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
 {{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) }}
 {{- $sa := index $releaseSAs $saName }}
+{{- $hookAnnotations := include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" (ternary "store" "prereq" (hasKey $storeSAs $saName)) "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) }}
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ include "global-chart.serviceAccountCopyName" (dict "root" $root "name" $saName) | quote }}
-  namespace: {{ $root.Release.Namespace | quote }}
-  labels:
-    {{- include "global-chart.hookLabelsWithComponent" (dict "root" $root "deploymentName" $sa.deploymentName) | nindent 4 }}
-  annotations:
-    {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $sa.annotations)) }}
-    {{- . | nindent 4 }}
-    {{- end }}
-    {{- include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" "prereq" "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) | nindent 4 }}
-automountServiceAccountToken: {{ $sa.automount }}
+{{ include "global-chart.renderServiceAccount" (dict "root" $root "name" (include "global-chart.serviceAccountCopyName" (dict "root" $root "name" $saName)) "sa" $sa "labels" (include "global-chart.hookLabelsWithComponent" (dict "root" $root "deploymentName" $sa.deploymentName)) "hookAnnotations" $hookAnnotations) }}
 {{- end }}
 
 {{/* ====== PART 1: Root-level hooks ====== */}}
@@ -61,19 +53,7 @@ automountServiceAccountToken: {{ $sa.automount }}
 {{- /* The SA sorts before its Job; hookAnnotations owns the offset */ -}}
 {{- if $sa.create }}
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ $saName | quote }}
-  namespace: {{ $root.Release.Namespace | quote }}
-  labels:
-    {{- include "global-chart.hookLabelsWithComponent" (dict "root" $root) | nindent 4 }}
-  annotations:
-    {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $sa.annotations)) }}
-    {{- . | nindent 4 }}
-    {{- end }}
-    {{- include "global-chart.hookAnnotations" (dict "hookType" $hookType "role" "sa" "command" $command) | nindent 4 }}
-automountServiceAccountToken: {{ $sa.automount }}
+{{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $saName "sa" $sa "labels" (include "global-chart.hookLabelsWithComponent" (dict "root" $root)) "hookAnnotations" (include "global-chart.hookAnnotations" (dict "hookType" $hookType "role" "sa" "command" $command))) }}
 {{- end }}
 ---
 apiVersion: batch/v1
@@ -197,27 +177,12 @@ data:
 {{- $sa := $hook.sa -}}
 {{- /* The copy of the SA, when the hook runs as one (ADR 0010, ADR 0011) */ -}}
 {{- $saName := include "global-chart.hookServiceAccountName" (dict "root" $root "hookType" $hookType "sa" $sa) -}}
-{{- $saCreate := $sa.create -}}
-{{- $saAutomount := $sa.automount -}}
-{{- $saAnnotations := $sa.annotations -}}
 
 {{- /* Create SA only if needed (not using workload's or explicit existing);
        it sorts before its Job — hookAnnotations owns the offset */ -}}
-{{- if $saCreate }}
+{{- if $sa.create }}
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ $saName | quote }}
-  namespace: {{ $root.Release.Namespace | quote }}
-  labels:
-    {{- include "global-chart.hookLabelsWithComponent" (dict "root" $root "deploymentName" $deployName) | nindent 4 }}
-  annotations:
-    {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" $saAnnotations)) }}
-    {{- . | nindent 4 }}
-    {{- end }}
-    {{- include "global-chart.hookAnnotations" (dict "hookType" $hookType "role" "sa" "command" $command) | nindent 4 }}
-automountServiceAccountToken: {{ $saAutomount }}
+{{ include "global-chart.renderServiceAccount" (dict "root" $root "name" $saName "sa" $sa "labels" (include "global-chart.hookLabelsWithComponent" (dict "root" $root "deploymentName" $deployName)) "hookAnnotations" (include "global-chart.hookAnnotations" (dict "hookType" $hookType "role" "sa" "command" $command))) }}
 {{ end }}
 ---
 apiVersion: batch/v1

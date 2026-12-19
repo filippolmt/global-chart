@@ -666,6 +666,29 @@ externalSecrets: {}
   #       data:
   #         .htpasswd: '{{ htpasswd "stage" .password "bcrypt" }}'
 
+# -- Release secret stores (ADR 0025): each key renders a namespaced
+# SecretStore of that name on GCP Secret Manager with Workload Identity, and,
+# with `serviceAccount.create` (default true), the ServiceAccount it
+# authenticates as, under `serviceAccount.name` verbatim. The chart writes
+# `auth.workloadIdentity.serviceAccountRef` from that name. An externalSecrets
+# entry reads it through `secretstore: { kind: SecretStore, name: <key> }`.
+secretStores: {}
+  # gcp-secret-store:
+  #   serviceAccount:
+  #     name: eso-secret-store     # required: the IAM binding is keyed on it
+  #     create: true               # false binds an existing ServiceAccount
+  #     annotations: {}
+  #   provider:
+  #     gcpsm:
+  #       projectID: my-project
+  #       location: europe-west1
+  #       secretVersionSelectionPolicy: LatestOrFail
+  #       auth:
+  #         workloadIdentity:      # cluster fields optional on GKE
+  #           clusterLocation: europe-west1
+  #           clusterName: prod-cluster
+  #           clusterProjectID: my-project
+
 # -- KEDA TriggerAuthentication definitions, shared by the triggers of any
 # workload. Rendered as `{release}-{chart}-{key}`; reference them from a
 # trigger by their key here and the chart resolves the full name.

@@ -19,7 +19,8 @@ HELM_API_VERSIONS := --api-versions keda.sh/v1alpha1 \
 	--api-versions gateway.networking.k8s.io/v1/HTTPRoute \
 	--api-versions gateway.networking.k8s.io/v1/TCPRoute \
 	--api-versions gateway.networking.k8s.io/v1/UDPRoute \
-	--api-versions gateway.envoyproxy.io/v1alpha1/SecurityPolicy
+	--api-versions gateway.envoyproxy.io/v1alpha1/SecurityPolicy \
+	--api-versions external-secrets.io/v1/SecretStore
 
 # Docker images
 # renovate: datasource=docker depName=ghcr.io/stackrox/kube-linter
@@ -124,6 +125,7 @@ TEST_CASES := \
 	tests/hook-only.yaml:hooks:hooks \
 	tests/externalsecret-only.yaml:externalsecrets:externalsecret \
 	tests/externalsecret-hooks.yaml:externalsecret-hooks:externalsecret-hooks \
+	tests/secretstore.yaml:secretstore:secretstore \
 	tests/ingress-custom.yaml:ingress:ingress \
 	tests/external-ingress.yaml:ingress:external-ingress \
 	tests/rbac.yaml:rbac:rbac \

@@ -2,13 +2,14 @@
 Hook lifecycle helpers for global-chart.
 
 Single home for the three "helm.sh/hook*" annotations: the effective weight,
-the ordering invariant prereq (w-7) < SA (w-5) < Job (w), and the delete
-policy per role. See docs/adr/0004-one-module-for-hook-lifecycle-annotations.md.
+the ordering invariant store (w-8) < prereq (w-7) < SA (w-5) < Job (w), and the
+delete policy per role. See docs/adr/0004-one-module-for-hook-lifecycle-annotations.md.
 Also the home of which hooks the per-resource hook-prerequisite copies serve:
 the phase predicate shared by all of them, the one enumeration of the hooks it
 admits, and the consumer scans that decide when a copy exists and who reads it
-— the ExternalSecret copy (ADR 0007), the rbacs.roles copy (ADR 0010) and the
-copy of a ServiceAccount the release creates (ADR 0011). Which copy a hook's
+— the ExternalSecret copy (ADR 0007), the rbacs.roles copy (ADR 0010), the
+copy of a ServiceAccount the release creates (ADR 0011) and the copy of a
+release secret store (ADR 0025). Which copy a hook's
 ServiceAccount matches is a ServiceAccount question, answered by hookRbacCopy
 and hookReadsServiceAccountCopy in _serviceaccount-helpers.tpl.
 
@@ -77,10 +78,18 @@ The three hook lifecycle annotations for one resource.
 Params:
   hookType - value of "helm.sh/hook" (a single type, or a comma-joined list for
              the prereq copies)
-  role     - job | sa | prereq; orthogonal to scope: root-level and
-             workload-scope hooks share the roles they have
+  role     - job | sa | prereq | store; orthogonal to scope: root-level and
+             workload-scope hooks share the roles they have. store is a
+             release secret store's copy and its ServiceAccount copy (ADR
+             0025): one row below prereq, because at one weight Argo CD
+             applies ExternalSecret before SecretStore, and an ExternalSecret
+             copy reconciled against no store goes Degraded and fails the sync.
+             Within the row Argo CD applies the ServiceAccount first; Helm
+             orders one weight by metadata.name, not kind, and waits on
+             neither, so ESO retries the store until its ServiceAccount is in
+             place: either order converges
   command  - the hook's own map, for the roles a hook owns (job, sa)
-  weight   - the Job weight to derive from, for the plumbing role (prereq),
+  weight   - the Job weight to derive from, for the plumbing roles (prereq, store),
              whose weight is a minimum across several hooks
              rather than one hook's own; overrides command. Passing a command
              to a plumbing role is a template error, not a silent override
@@ -99,7 +108,8 @@ Usage:
 {{- $table := dict
       "job"            (dict "offset" 0  "policy" "before-hook-creation"                            "ownedByHook" true)
       "sa"             (dict "offset" -5 "policy" "before-hook-creation,hook-succeeded,hook-failed" "ownedByHook" true)
-      "prereq"         (dict "offset" -7 "policy" "before-hook-creation,hook-succeeded,hook-failed" "ownedByHook" false) -}}
+      "prereq"         (dict "offset" -7 "policy" "before-hook-creation,hook-succeeded,hook-failed" "ownedByHook" false)
+      "store"          (dict "offset" -8 "policy" "before-hook-creation,hook-succeeded,hook-failed" "ownedByHook" false) -}}
 {{- $row := index $table .role -}}
 {{- /* Both guards fail loudly on purpose. With neither, an unknown role silently
        takes offset 0 and renders a null delete policy — an invalid annotation the
@@ -204,6 +214,20 @@ hookType · id (the hook's values path) · command.
 {{- end -}}
 
 {{/*
+Record under `key` every hook another scan found: replays a scan's entry
+(hookType -> id -> command) through addPrereqConsumer, for the copies whose
+readers are another copy's (a store copy's, its ServiceAccount copy's).
+Params: out · key · byType (one entry of a consumer scan's result).
+*/}}
+{{- define "global-chart.addPrereqConsumers" -}}
+{{- range $hookType, $byId := .byType -}}
+  {{- range $id, $command := $byId -}}
+    {{- include "global-chart.addPrereqConsumer" (dict "out" $.out "key" $.key "hookType" $hookType "id" $id "command" $command) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The hooks that read the copy of each ExternalSecret, in both scopes: the input of the
 ExternalSecret hook-prerequisite copy (ADR 0007), for externalsecret.yaml, which
 emits it, and for validateNameCollisions, which registers its names.
@@ -263,7 +287,8 @@ ADR 0011), for hook.yaml, which emits every one of them, and for
 validateNameCollisions, which registers their names.
 Returns JSON: SA name -> hookType -> values path -> command, the shape
 minHookWeight reads, as the scans above. A SA no such hook runs as is absent:
-it gets no copy. Which hook runs as which copy is hookReadsServiceAccountCopy's
+it gets no copy. The ServiceAccount a store copy authenticates as joins with
+the store copy's consumers (secretStoreServiceAccountConsumers, ADR 0025). Which hook runs as which copy is hookReadsServiceAccountCopy's
 answer, not this scan's.
 Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" $root | fromJson }}
 */}}
@@ -276,6 +301,56 @@ Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" $root
   {{- $sa := include "global-chart.jobServiceAccount" (dict "root" $root "job" $hook.command "deploy" $hook.deploy "deployName" $hook.deployName "jobFullname" $hook.fullname "errCtx" $id) | fromJson -}}
   {{- if eq (include "global-chart.hookReadsServiceAccountCopy" (dict "root" $root "hookType" $hook.hookType "sa" $sa)) "true" -}}
     {{- include "global-chart.addPrereqConsumer" (dict "out" $out "key" $sa.name "hookType" $hook.hookType "id" $id "command" $hook.command) -}}
+  {{- end -}}
+{{- end -}}
+{{- range $saName, $byType := (include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson) -}}
+  {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $saName "byType" $byType) -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+
+{{/*
+The hooks that read the copy of each release secret store (ADR 0025): those
+that read the copy of an ExternalSecret referencing it
+(externalSecretReleaseStores), taken from externalSecretHookConsumers, so from
+the one walk over hooks. The input of the store copy, for secretstore.yaml,
+which emits it, and of its ServiceAccount copy (secretStoreServiceAccountConsumers).
+Returns JSON: store key -> hookType -> values path -> command, the shape
+minHookWeight reads: its phases are the union of its consumers', its weight
+below that of every ExternalSecret copy reading it. A store no such hook
+reaches is absent: it gets no copy.
+Usage: {{ $consumers := include "global-chart.secretStoreHookConsumers" $root | fromJson }}
+*/}}
+{{- define "global-chart.secretStoreHookConsumers" -}}
+{{- $root := . -}}
+{{- $out := dict -}}
+{{- range $key, $byType := (include "global-chart.externalSecretHookConsumers" $root | fromJson) -}}
+  {{- $secret := index (default (dict) $root.Values.externalSecrets) $key -}}
+  {{- range $store := (include "global-chart.externalSecretReleaseStores" (dict "root" $root "secret" $secret) | fromJsonArray) -}}
+    {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $store "byType" $byType) -}}
+  {{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/*
+The ServiceAccounts the store copies authenticate as and the release creates,
+with the hooks behind them: each store copy's consumers, under its
+ServiceAccount's name. A store binding an external ServiceAccount is absent:
+its copy names the original (serviceAccountCopyName). The input of
+serviceAccountHookConsumers, which renders the copy with the other
+ServiceAccount copies, and of hook.yaml, which gives it the store role.
+Returns JSON: SA name -> hookType -> values path -> command.
+Usage: {{ $consumers := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
+*/}}
+{{- define "global-chart.secretStoreServiceAccountConsumers" -}}
+{{- $root := . -}}
+{{- $out := dict -}}
+{{- range $store, $byType := (include "global-chart.secretStoreHookConsumers" $root | fromJson) -}}
+  {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $store "store" (index $root.Values.secretStores $store)) | fromJson -}}
+  {{- if eq (include "global-chart.releaseCreatesServiceAccount" (dict "root" $root "name" $sa.name)) "true" -}}
+    {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $sa.name "byType" $byType) -}}
   {{- end -}}
 {{- end -}}
 {{- toJson $out -}}

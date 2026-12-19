@@ -129,6 +129,7 @@ externalSecrets:
     secretstore: map
     target: map
 kedaTriggerAuthentications: {"*": map}
+secretStores: {"*": {serviceAccount: {annotations: map}, provider: {gcpsm: {auth: {workloadIdentity: map}}}}}
 rbacs: {roles: [{serviceAccount: {annotations: map}}]}
 ingress:
   annotations: map
@@ -311,8 +312,8 @@ holds no list. Read only by validateNullItems.
 {{/*
 Validate that all generated resource names are unique after truncation.
 Checks within each resource kind: workloads, CronJobs, Jobs (hooks),
-ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, TriggerAuthentications,
-HTTPRoutes, TCPRoutes and UDPRoutes,
+ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, SecretStores,
+TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes,
 Roles and RoleBindings, the hook-prerequisite copies included.
 A kind's accumulator holds every name of that kind whatever derived it, because
 collisions cross sources: $cmNames carries the workload's own ConfigMap, its
@@ -566,6 +567,18 @@ Called from validate.yaml.
   {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- /* 6b. Release secret stores (ADR 0025): the store is named after its key,
+       verbatim, and the ServiceAccount it creates after serviceAccount.name,
+       which can land on any other SA the chart creates. */ -}}
+{{- $storeNames := dict -}}
+{{- range $key, $store := .Values.secretStores -}}
+  {{- if include "global-chart.isNonEmptyEntry" $store -}}
+    {{- $owner := printf "secretStores.%s" $key -}}
+    {{- include "global-chart.registerName" (dict "names" $storeNames "kind" "SecretStore" "name" $key "owner" $owner) -}}
+    {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $key "store" $store) | fromJson -}}
+    {{- include "global-chart.registerSAName" (dict "names" $saNames "sa" $sa "owner" (printf "%s.serviceAccount" $owner)) -}}
+  {{- end -}}
+{{- end -}}
 {{- /* 7. The hook-prerequisite copies of rbacs.roles (ADR 0010), after every
        real name so the copy is the one blamed. <name>-hook lands on an entry
        already named so, and a name at its limit truncates back onto its own
@@ -589,6 +602,12 @@ Called from validate.yaml.
 {{- $releaseSAs := include "global-chart.releaseServiceAccounts" $root | fromJson -}}
 {{- range $saName, $_ := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) -}}
   {{- include "global-chart.registerSAName" (dict "names" $saNames "sa" (dict "create" true "name" (include "global-chart.serviceAccountCopyName" (dict "root" $root "name" $saName))) "owner" (printf "%s (hook prerequisite copy)" (index $releaseSAs $saName).owner) "hint" (replace "(ADR 0010)" "(ADR 0011)" $copyHint)) -}}
+{{- end -}}
+{{- /* 9. The hook-prerequisite copy of a release secret store (ADR 0025),
+       under the same rule: <key>-hook lands on another store's key, or a key
+       at 253 truncates back onto its own. Its ServiceAccount copy is in 8. */ -}}
+{{- range $key, $_ := (include "global-chart.secretStoreHookConsumers" $root | fromJson) -}}
+  {{- include "global-chart.registerName" (dict "names" $storeNames "kind" "SecretStore" "name" (include "global-chart.secretStoreHookName" $key) "owner" (printf "secretStores.%s (hook prerequisite copy)" $key) "hint" (replace "(ADR 0010)" "(ADR 0025)" $copyHint)) -}}
 {{- end -}}
 
 {{- end }}
