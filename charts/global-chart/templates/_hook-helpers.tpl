@@ -87,6 +87,7 @@ Params:
              Within the row Argo CD applies the ServiceAccount first; Helm
              orders one weight by metadata.name, not kind, and waits on
              neither, so ESO retries the store until its ServiceAccount is in
+             place: either order converges
   command  - the hook's own map, for the roles a hook owns (job, sa)
   weight   - the Job weight to derive from, for the plumbing roles (prereq, store),
              whose weight is a minimum across several hooks
@@ -213,6 +214,20 @@ hookType · id (the hook's values path) · command.
 {{- end -}}
 
 {{/*
+Record under `key` every hook another scan found: replays a scan's entry
+(hookType -> id -> command) through addPrereqConsumer, for the copies whose
+readers are another copy's (a store copy's, its ServiceAccount copy's).
+Params: out · key · byType (one entry of a consumer scan's result).
+*/}}
+{{- define "global-chart.addPrereqConsumers" -}}
+{{- range $hookType, $byId := .byType -}}
+  {{- range $id, $command := $byId -}}
+    {{- include "global-chart.addPrereqConsumer" (dict "out" $.out "key" $.key "hookType" $hookType "id" $id "command" $command) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The hooks that read the copy of each ExternalSecret, in both scopes: the input of the
 ExternalSecret hook-prerequisite copy (ADR 0007), for externalsecret.yaml, which
 emits it, and for validateNameCollisions, which registers its names.
@@ -289,11 +304,7 @@ Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" $root
   {{- end -}}
 {{- end -}}
 {{- range $saName, $byType := (include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson) -}}
-  {{- range $hookType, $byId := $byType -}}
-    {{- range $id, $command := $byId -}}
-      {{- include "global-chart.addPrereqConsumer" (dict "out" $out "key" $saName "hookType" $hookType "id" $id "command" $command) -}}
-    {{- end -}}
-  {{- end -}}
+  {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $saName "byType" $byType) -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}
@@ -317,11 +328,7 @@ Usage: {{ $consumers := include "global-chart.secretStoreHookConsumers" $root | 
 {{- range $key, $byType := (include "global-chart.externalSecretHookConsumers" $root | fromJson) -}}
   {{- $secret := index (default (dict) $root.Values.externalSecrets) $key -}}
   {{- range $store := (include "global-chart.externalSecretReleaseStores" (dict "root" $root "secret" $secret) | fromJsonArray) -}}
-    {{- range $hookType, $byId := $byType -}}
-      {{- range $id, $command := $byId -}}
-        {{- include "global-chart.addPrereqConsumer" (dict "out" $out "key" $store "hookType" $hookType "id" $id "command" $command) -}}
-      {{- end -}}
-    {{- end -}}
+    {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $store "byType" $byType) -}}
   {{- end -}}
 {{- end -}}
 {{- toJson $out -}}
@@ -343,11 +350,7 @@ Usage: {{ $consumers := include "global-chart.secretStoreServiceAccountConsumers
 {{- range $store, $byType := (include "global-chart.secretStoreHookConsumers" $root | fromJson) -}}
   {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $store "store" (index $root.Values.secretStores $store)) | fromJson -}}
   {{- if eq (include "global-chart.releaseCreatesServiceAccount" (dict "root" $root "name" $sa.name)) "true" -}}
-    {{- range $hookType, $byId := $byType -}}
-      {{- range $id, $command := $byId -}}
-        {{- include "global-chart.addPrereqConsumer" (dict "out" $out "key" $sa.name "hookType" $hookType "id" $id "command" $command) -}}
-      {{- end -}}
-    {{- end -}}
+    {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $sa.name "byType" $byType) -}}
   {{- end -}}
 {{- end -}}
 {{- toJson $out -}}
