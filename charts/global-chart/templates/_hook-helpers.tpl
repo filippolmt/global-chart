@@ -290,12 +290,12 @@ minHookWeight reads, as the scans above. A SA no such hook runs as is absent:
 it gets no copy. The ServiceAccount a store copy authenticates as joins with
 the store copy's consumers (secretStoreServiceAccountConsumers, ADR 0025),
 computed here once: a caller that needs them, hook.yaml for the store role,
-passes `store` and reads them there. Which hook runs as which copy is
+passes `storeSAs` and reads them there. Which hook runs as which copy is
 hookReadsServiceAccountCopy's answer, not this scan's.
-Params: root · store (optional accumulator dict, filled in place with
+Params: root · storeSAs (optional accumulator dict, filled in place with
 secretStoreServiceAccountConsumers' result: SA name -> hookType -> values path
 -> command).
-Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" (dict "root" $root "store" $storeSAs) | fromJson }}
+Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" (dict "root" $root "storeSAs" $storeSAs) | fromJson }}
 */}}
 {{- define "global-chart.serviceAccountHookConsumers" -}}
 {{- $root := .root -}}
@@ -310,7 +310,7 @@ Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" (dict
 {{- end -}}
 {{- range $saName, $byType := (include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson) -}}
   {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $saName "byType" $byType) -}}
-  {{- if hasKey $ "store" -}}{{- $_ := set $.store $saName $byType -}}{{- end -}}
+  {{- if hasKey $ "storeSAs" -}}{{- $_ := set $.storeSAs $saName $byType -}}{{- end -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}
