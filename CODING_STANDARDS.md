@@ -85,8 +85,9 @@ metadata:
 # CORRECT: null, {} and a map of nulls only render nothing
 {{- if include "global-chart.isNonEmptyEntry" $deploy }}
 ```
-A workload, cronjob, hook, ExternalSecret or TriggerAuthentication entry is
-bound to `$deploy`, `$job`, `$secret` or `$auth`, and a walk over hooks goes
+A workload, cronjob, hook, ExternalSecret, TriggerAuthentication or release
+secret store entry is bound to `$deploy`, `$job`, `$secret`, `$auth` or
+`$store`, and a walk over hooks goes
 through `hookEntries`: `make lint-templates` checks those names, so an entry
 bound to another one escapes it (issue #305).
 

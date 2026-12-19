@@ -65,6 +65,12 @@
       "propertyNames": { "$ref": "#/$defs/dns1123Subdomain" },
       "additionalProperties": { "$ref": "#/$defs/externalSecret" }
     },
+    "secretStores": {
+      "description": "Release secret stores keyed by name (GLOSSARY.md, ADR 0025): each renders a namespaced SecretStore named after its key, verbatim, on GCP Secret Manager with Workload Identity, and the ServiceAccount it authenticates as. An externalSecrets entry reads one through secretstore: {kind: SecretStore, name: <key>}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/dns1123Subdomain", "maxLength": 253 },
+      "additionalProperties": { "$ref": "#/$defs/secretStore" }
+    },
     "kedaTriggerAuthentications": {
       "description": "KEDA TriggerAuthentications keyed by name, each rendered as <fullname>-<key>. A trigger's authenticationRef.name that is a key here resolves to the rendered name.",
       "type": "object",
@@ -767,6 +773,75 @@
       "description": "A Gateway API HTTPRouteFilter type, for a rule's filters and a backendRef's alike.",
       "type": "string",
       "enum": ["RequestHeaderModifier",  "ResponseHeaderModifier",  "RequestRedirect",  "URLRewrite",  "RequestMirror",  "ExtensionRef"]
+    },
+    "secretStore": {
+      "type": "object",
+      "required": ["serviceAccount", "provider"],
+      "properties": {
+        "serviceAccount": {
+          "description": "The ServiceAccount the store authenticates as. The chart writes provider.gcpsm.auth.workloadIdentity.serviceAccountRef from its name.",
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "description": "The ServiceAccount's name, used verbatim: the IAM binding on .../subject/ns/<namespace>/sa/<name> is keyed on it, so the chart never generates it. A DNS-1123 subdomain of at most 253 characters.",
+              "$ref": "#/$defs/dns1123Subdomain",
+              "maxLength": 253
+            },
+            "create": {
+              "description": "Create the ServiceAccount, with the chart's labels and no workload's. Defaults to true; false binds a ServiceAccount that exists outside the release.",
+              "type": "boolean"
+            },
+            "annotations": {
+              "description": "Annotations on the created ServiceAccount, merged over global.commonAnnotations.",
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            }
+          },
+          "additionalProperties": false
+        },
+        "provider": {
+          "description": "The store's spec.provider. gcpsm is the only provider the chart renders (ADR 0025): another one is rejected.",
+          "type": "object",
+          "required": ["gcpsm"],
+          "properties": {
+            "gcpsm": {
+              "description": "GCP Secret Manager, rendered as spec.provider.gcpsm. Closed in full: a misspelt field is rejected here rather than pruned by ESO's CRD.",
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "projectID": { "description": "The GCP project that holds the secrets.", "type": "string", "minLength": 1 },
+                "location": { "description": "The region of regional secrets; left out for global secrets.", "type": "string", "minLength": 1 },
+                "secretVersionSelectionPolicy": {
+                  "description": "What ESO does when the latest version of a secret is disabled or destroyed: LatestOrFail fails, LatestOrFetch reads the newest enabled version. ESO's default is LatestOrFail.",
+                  "type": "string",
+                  "enum": ["LatestOrFail", "LatestOrFetch"]
+                },
+                "auth": {
+                  "description": "How the store authenticates. workloadIdentity is the only method the chart renders, and it is rendered whether or not this is set.",
+                  "type": "object",
+                  "properties": {
+                    "workloadIdentity": {
+                      "description": "GKE Workload Identity, as serviceAccount.name. Its serviceAccountRef is written by the chart and rejected here; the cluster fields are optional, as ESO reads them from the metadata server on GKE.",
+                      "type": "object",
+                      "properties": {
+                        "clusterLocation": { "description": "The location of the GKE cluster the store runs in.", "type": "string", "minLength": 1 },
+                        "clusterName": { "description": "The name of the GKE cluster the store runs in.", "type": "string", "minLength": 1 },
+                        "clusterProjectID": { "description": "The GCP project of the GKE cluster, when it is not projectID.", "type": "string", "minLength": 1 }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     },
     "esoStoreKind": {
       "description": "The kind of an ESO store reference, secretstore.kind and a dataFrom entry's storeRef.kind: the two kinds ESO's ExternalSecret CRD accepts there.",

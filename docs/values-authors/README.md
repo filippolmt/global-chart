@@ -93,6 +93,15 @@ produces in `envFromSecrets`. Only a reference by key gives a `pre-*` hook a
 copy that exists before the hook runs; by name, the hook waits for a Secret
 nothing has created yet on the first install.
 
+**A store the release owns is a `secretStores` entry**, a *release secret
+store*: a `SecretStore` named after its key, verbatim, on GCP Secret Manager
+with Workload Identity, the only provider and auth method the chart renders.
+An ExternalSecret reads it as any store, `secretstore: { kind: SecretStore,
+name: <key> }`. `serviceAccount.name` is required and used as written, since
+the IAM binding on `…/sa/<name>` is keyed on it; the chart creates that
+ServiceAccount unless `create: false`, and writes the store's
+`serviceAccountRef` itself, so `provider` never names one.
+
 **A helper that runs for the whole job is a native sidecar**: an entry of the
 job's own `initContainers` with `restartPolicy: Always`, such as a database
 proxy next to a migration. The Job completes when the main container exits,
@@ -159,8 +168,9 @@ route. What a provider needs and what fails the render: the
 the cluster's API versions: `helm template` needs `--api-versions
 keda.sh/v1alpha1`, `--api-versions gateway.networking.k8s.io/v1/HTTPRoute`
 (or `TCPRoute`, `UDPRoute`). Envoy Basic Auth and JWT also need `--api-versions
-gateway.envoyproxy.io/v1alpha1/SecurityPolicy`. The fail message names the flag.
-ExternalSecrets need none.
+gateway.envoyproxy.io/v1alpha1/SecurityPolicy`, a release secret store
+`--api-versions external-secrets.io/v1/SecretStore`. The fail message names the
+flag. ExternalSecrets need none.
 
 ## Reading a failure
 

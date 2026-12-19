@@ -214,10 +214,10 @@ Usage: {{- include "global-chart.requireWorkloadEntry" (dict "root" $root "name"
 
 {{/*
 Whether an entry of a values map of named resources — a workload, a hook, a
-cronjob, an ExternalSecret, a TriggerAuthentication — is one (issue #305): a
-map with a key that is not null. Null, {} and a map of nulls only are an
-*empty entry* (GLOSSARY.md), the entry left out: it renders nothing, and a
-reference to it fails as empty. A key holding {} is not null, so
+cronjob, an ExternalSecret, a TriggerAuthentication, a release secret store —
+is one (issue #305): a map with a key that is not null. Null, {} and a map
+of nulls only are an *empty entry* (GLOSSARY.md), the entry left out: it
+renders nothing, and a reference to it fails as empty. A key holding {} is not null, so
 {image: {}} is an entry. The single presence test of those entries: a bare
 `if $deploy` is true on a map of nulls (lint-templates rejects it).
 Returns "true" or "".
@@ -947,6 +947,32 @@ Input: the workload's service map, already defaulted to (dict) by the caller.
 */}}
 {{- define "global-chart.serviceType" -}}
 {{- ternary .type "ClusterIP" (eq (include "global-chart.isSet" (list . "type")) "true") -}}
+{{- end }}
+
+{{/*
+The spec body of a release secret store (ADR 0025), at indent 0: GCP Secret
+Manager on Workload Identity, the only provider and auth the schema admits.
+serviceAccountRef is written from saName, never read from values: the schema
+rejects it there, so the store cannot name another ServiceAccount than the
+one declared. Single home of the body for the store and, with #362, its hook
+prerequisite copy, which passes its own saName (ADR 0005). A field empty or
+null is left out, as ESO's CRD makes each optional.
+Params:
+  store  - the secretStores entry
+  saName - the ServiceAccount the store authenticates as
+*/}}
+{{- define "global-chart.renderSecretStoreSpec" -}}
+{{- $gcpsm := default (dict) (default (dict) .store.provider).gcpsm -}}
+{{- $wi := default (dict) (default (dict) $gcpsm.auth).workloadIdentity -}}
+{{- $wiOut := dict "serviceAccountRef" (dict "name" (required "renderSecretStoreSpec: saName is required" .saName)) -}}
+{{- range $f := list "clusterLocation" "clusterName" "clusterProjectID" -}}
+{{- with index $wi $f -}}{{- $_ := set $wiOut $f . -}}{{- end -}}
+{{- end -}}
+{{- $out := dict "auth" (dict "workloadIdentity" $wiOut) -}}
+{{- range $f := list "projectID" "location" "secretVersionSelectionPolicy" -}}
+{{- with index $gcpsm $f -}}{{- $_ := set $out $f . -}}{{- end -}}
+{{- end -}}
+{{- toYaml (dict "provider" (dict "gcpsm" $out)) -}}
 {{- end }}
 
 {{/*

@@ -129,6 +129,7 @@ externalSecrets:
     secretstore: map
     target: map
 kedaTriggerAuthentications: {"*": map}
+secretStores: {"*": {serviceAccount: {annotations: map}, provider: {gcpsm: {auth: {workloadIdentity: map}}}}}
 rbacs: {roles: [{serviceAccount: {annotations: map}}]}
 ingress:
   annotations: map
@@ -311,8 +312,8 @@ holds no list. Read only by validateNullItems.
 {{/*
 Validate that all generated resource names are unique after truncation.
 Checks within each resource kind: workloads, CronJobs, Jobs (hooks),
-ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, TriggerAuthentications,
-HTTPRoutes, TCPRoutes and UDPRoutes,
+ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, SecretStores,
+TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes,
 Roles and RoleBindings, the hook-prerequisite copies included.
 A kind's accumulator holds every name of that kind whatever derived it, because
 collisions cross sources: $cmNames carries the workload's own ConfigMap, its
@@ -564,6 +565,18 @@ Called from validate.yaml.
   {{- if $sa.name -}}
     {{- include "global-chart.registerName" (dict "names" $bindingNames "kind" "RoleBinding" "name" (include "global-chart.rbacRoleBindingName" $role.name) "owner" $owner) -}}
   {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- /* 6b. Release secret stores (ADR 0025): the store is named after its key,
+       verbatim, and the ServiceAccount it creates after serviceAccount.name,
+       which can land on any other SA the chart creates. */ -}}
+{{- $storeNames := dict -}}
+{{- range $key, $store := .Values.secretStores -}}
+  {{- if include "global-chart.isNonEmptyEntry" $store -}}
+    {{- $owner := printf "secretStores.%s" $key -}}
+    {{- include "global-chart.registerName" (dict "names" $storeNames "kind" "SecretStore" "name" $key "owner" $owner) -}}
+    {{- $sa := include "global-chart.secretStoreServiceAccount" (dict "key" $key "store" $store) | fromJson -}}
+    {{- include "global-chart.registerSAName" (dict "names" $saNames "sa" $sa "owner" (printf "%s.serviceAccount" $owner)) -}}
   {{- end -}}
 {{- end -}}
 {{- /* 7. The hook-prerequisite copies of rbacs.roles (ADR 0010), after every

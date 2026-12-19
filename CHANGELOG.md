@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- **Release secret stores** (issue #361, ADR 0025): a root map `secretStores`.
+  Each key renders a namespaced `SecretStore` (`external-secrets.io/v1`) of
+  that name, verbatim, on GCP Secret Manager with Workload Identity, and, with
+  `serviceAccount.create` (default true), the ServiceAccount it authenticates
+  as, under `serviceAccount.name`, with the chart's labels and no workload's.
+  The chart writes `auth.workloadIdentity.serviceAccountRef` from that name.
+  An `externalSecrets` entry reads the store through `secretstore: { kind:
+  SecretStore, name: <key> }`. The schema closes the entry and `gcpsm` in
+  full: `gcpsm` is the only provider, `workloadIdentity` the only auth,
+  `serviceAccountRef` is rejected, `serviceAccount.name` is required and
+  `secretVersionSelectionPolicy` takes `LatestOrFail` or `LatestOrFetch`. The
+  store needs the SecretStore CRD: an offline render takes `--api-versions
+  external-secrets.io/v1/SecretStore`. A created ServiceAccount whose name
+  another resource of the release creates fails the render. New scenario
+  `tests/secretstore.yaml`.
+
 ### Changed
 
 - Regenerated both chart READMEs with helm-docs v1.16.1.

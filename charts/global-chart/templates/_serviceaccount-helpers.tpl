@@ -20,6 +20,9 @@ time.
   serviceAccountCopyName is the SA a copy binds, hookReadsServiceAccountCopy
   decides whether a hook runs as the copy, and hookServiceAccountName is the SA
   a hook's pod runs as, the copy's included.
+- secretStoreServiceAccount: the SA a release secret store authenticates as
+  (ADR 0025). Its name is required and never generated: the IAM binding is
+  keyed on it.
 - jobServiceAccount: a hook or cronjob, both scopes. Its `create` and name keep
   their own chain: `create` defaults to "only when nothing else names a SA", not
   true. Its `automount` and annotations first fall back to the job-level
@@ -78,6 +81,18 @@ Usage: {{ include "global-chart.rbacServiceAccount" $role | fromJson }}
 {{- else -}}
 {{- dict | toJson -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+ServiceAccount of a secretStores entry (ADR 0025): serviceAccount.name
+verbatim, created unless create is false. The name has no default, so a
+missing one fails naming it.
+Usage: {{ include "global-chart.secretStoreServiceAccount" (dict "key" $name "store" $store) | fromJson }}
+*/}}
+{{- define "global-chart.secretStoreServiceAccount" -}}
+{{- $sa := default (dict) .store.serviceAccount -}}
+{{- $_ := required (printf "secretStores.%s.serviceAccount.name: mandatory" .key) $sa.name -}}
+{{- include "global-chart.resolveServiceAccount" (dict "sa" $sa "defaultName" "") -}}
 {{- end }}
 
 {{/*

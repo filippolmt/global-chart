@@ -89,7 +89,7 @@ a rule below cannot recognise: a check that sees nothing is not a pass.
 - entry-presence: an entry of a values map of named resources is tested with
   global-chart.isNonEmptyEntry, never bare: `if $deploy` is true on a map of nulls
   only, which is an empty entry (issue #305). The rule sees the variables the
-  templates bind such an entry to — `$deploy`, `$job`, `$secret`, `$auth` —
+  templates bind such an entry to — `$deploy`, `$job`, `$secret`, `$auth`, `$store` —
   as an operand of if/not/and/or/with or after another operand's `)`, so an
   entry bound to another name escapes it: bind it to one of these, and walk
   hooks through global-chart.hookEntries.
@@ -136,11 +136,11 @@ READ_ONLY_BY = re.compile(r"\bRead only by\s+(.*?)\.(?:\s|$)", re.S)
 ERRCTX_HELPER = re.compile(r'required\s+"([\w-]+): errCtx is required')
 DICT_CALL = re.compile(r'\b(?:include|template)\s+"global-chart\.([\w-]+)"\s+\(dict\b')
 SCHEMA_ALTERNATIVE = re.compile(r"^\s*errorPattern:.*\|.*\bat '/", re.M)
-# shortcut: sees an entry by its variable name ($deploy, $job, $secret, $auth), and
+# shortcut: sees an entry by its variable name ($deploy, $job, $secret, $auth, $store), and
 # the `)` branch also flags an argument after a parenthesised one (`merge (dict)
 # $deploy`); parse the template expressions when an entry needs another name or a
 # false positive appears.
-ENTRY_PRESENCE = re.compile(r"(?:\b(?:if|not|and|or|with)|\))\s+\(?\$(?:deploy|job|secret|auth)(?![\w.])")
+ENTRY_PRESENCE = re.compile(r"(?:\b(?:if|not|and|or|with)|\))\s+\(?\$(?:deploy|job|secret|auth|store)(?![\w.])")
 # shortcut: sees objects written at column 0 of a template or helper; one
 # emitted indented (from inside a block) escapes both the kind count and the
 # metadata match. Parse the rendered manifests if a template ever does that.
