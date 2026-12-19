@@ -38,7 +38,7 @@ KUBECONFORM_VERSION := v0.8.0
 # they changed under a green build. The catalog follows each operator's latest
 # release, not KEDA_VERSION or ESO_VERSION: make e2e-dryrun checks those.
 # renovate: datasource=git-refs depName=https://github.com/datreeio/CRDs-catalog branch=main
-CRDS_CATALOG_REF := e77573f8bd91a04b640a8547b5815a326a1de875
+CRDS_CATALOG_REF := 3b743852b824013b4c6f16fbe7668882adb3e9af
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)
 
 # kind (end-to-end install tests)
@@ -60,7 +60,7 @@ KIND_KUBECONFIG := $(CURDIR)/.bin/kind-kubeconfig
 # HELM_REPOSITORY_* are pinned into .bin/ for the same reason KIND_KUBECONFIG is:
 # a make target must not write to the developer's helm configuration.
 # renovate: datasource=helm depName=keda registryUrl=https://kedacore.github.io/charts
-KEDA_VERSION := 2.21.1
+KEDA_VERSION := 2.21.2
 KEDA_REPO_URL := https://kedacore.github.io/charts
 KEDA_NAMESPACE := keda
 HELM_REPO_ENV := HELM_REPOSITORY_CONFIG=$(KIND_BIN_DIR)/helm-repositories.yaml \
@@ -68,7 +68,7 @@ HELM_REPO_ENV := HELM_REPOSITORY_CONFIG=$(KIND_BIN_DIR)/helm-repositories.yaml \
 # External Secrets Operator + CRDs, so a hook reading an ExternalSecret's Secret
 # is exercised for real (issue #110, ADR 0007): the store is ESO's fake provider.
 # renovate: datasource=helm depName=external-secrets registryUrl=https://charts.external-secrets.io
-ESO_VERSION := 2.15.0
+ESO_VERSION := 3.0.0
 ESO_REPO_URL := https://charts.external-secrets.io
 ESO_NAMESPACE := external-secrets
 # Gateway API CRDs (standard channel, no controller), so the routes the chart
@@ -76,7 +76,7 @@ ESO_NAMESPACE := external-secrets
 # reads a third-party copy of it, and TCPRoute/UDPRoute reach v1 only in v1.6.0
 # (issue #194). Nothing routes traffic: there is no Gateway controller.
 # renovate: datasource=github-releases depName=kubernetes-sigs/gateway-api
-GATEWAY_API_VERSION := v1.7.0
+GATEWAY_API_VERSION := v1.7.1
 # SecurityPolicy CRD only, no Envoy Gateway controller: validate the opt-in
 # policy against its upstream schema without claiming authentication works.
 # renovate: datasource=github-releases depName=envoyproxy/gateway
@@ -92,7 +92,7 @@ GATEWAY_ROUTE_KIND_RE := ^kind: ($(subst $(subst ,, ),|,$(GATEWAY_ROUTE_KINDS)))
 # copies under a real sync, where pre-install runs on every sync and a failed
 # operation marks every hook HookFailed (issues #149, #164).
 # renovate: datasource=github-releases depName=argoproj/argo-cd
-ARGOCD_VERSION := v3.6.6
+ARGOCD_VERSION := v3.6.7
 ARGOCD_NAMESPACE := argocd
 # Helm just below the floor the job schema closures need (issue #116): the
 # NOTES.txt warning must show on it. helm-unittest runs its own newer Helm and
