@@ -18,3 +18,9 @@ A concept you need that the glossary lacks is a signal: either you are inventing
 When your output contradicts an existing ADR, say so explicitly:
 
 > _Contradicts ADR 0011 (hook prerequisite ServiceAccount copy under its own name), but worth reopening because…_
+
+## Name the source of a behaviour claim
+
+In an ADR or a spec, a claim about how existing code or a third-party tool (Helm, Argo CD, External Secrets Operator, Kubernetes) behaves names its source: the template or helper, or the upstream `file:line` at a version. A claim nobody read is marked _unverified_. No decision or acceptance criterion rests on an _unverified_ claim.
+
+ADR 0025 first stated that Helm orders equal-weight hooks by kind; Helm's `hookByWeight.Less` orders them by name.
