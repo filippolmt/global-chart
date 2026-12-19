@@ -49,6 +49,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - Regenerated both chart READMEs with helm-docs v1.16.1.
 
+### Tests
+
+- `make lint-templates` gains `serviceaccount-home`: a template other than
+  `_serviceaccount-helpers.tpl` with a top-level `kind: ServiceAccount` line
+  fails; every ServiceAccount goes through `renderServiceAccount` (#359 retro).
+
 ## [5.0.0] — 2026-11-13
 
 ### Added

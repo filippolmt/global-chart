@@ -9,7 +9,8 @@ Two kinds of rule:
   not. `make lint-templates` (`tests/lint-templates.py`, its docstring lists
   them): `default true` on a boolean, `set` on `.Values`, the shape of a
   `fail` message, a suite per template, a quoted name, the release namespace
-  on every object. `make null-sweep` nulls
+  on every object, a ServiceAccount rendered only by `renderServiceAccount`.
+  `make null-sweep` nulls
   every values node of every scenario, then gives each map and list the wrong
   type, after its contract preflight. `make null-sweep-preflight` runs only
   those contracts: `valuesShape` against the schema's types, `nullItemFields`

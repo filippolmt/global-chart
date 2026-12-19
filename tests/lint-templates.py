@@ -101,6 +101,12 @@ a rule below cannot recognise: a check that sees nothing is not a pass.
   split the ServiceAccounts from their pods until issue #323. A file's
   top-level `kind:` lines and `metadata:` lines are as many, so an object
   whose `metadata:` the rule cannot see is reported, not passed.
+- serviceaccount-home: a ServiceAccount manifest is rendered only by
+  global-chart.renderServiceAccount in _serviceaccount-helpers.tpl. Any other
+  template with a top-level `kind: ServiceAccount` line (column 0, so a
+  `subjects:` item of rbac.yaml stays out) writes one by hand. The inline
+  copies drifted: the secret store's SA lacked automountServiceAccountToken
+  until PR #363.
 
 Comments (`{{/* … */}}`) are stripped before matching, so a rule may be named in
 prose. Matching runs over the whole file, so an expression split across lines
@@ -146,6 +152,8 @@ ENTRY_PRESENCE = re.compile(r"(?:\b(?:if|not|and|or|with)|\))\s+\(?\$(?:deploy|j
 # metadata match. Parse the rendered manifests if a template ever does that.
 TOP_KIND = re.compile(r"^kind:", re.M)
 TOP_METADATA = re.compile(r"^metadata:$", re.M)
+SERVICEACCOUNT_KIND = re.compile(r"^kind: ServiceAccount\b", re.M)
+SERVICEACCOUNT_HOME = "_serviceaccount-helpers.tpl"
 RELEASE_NAMESPACE = re.compile(r"metadata:\n  name: [^\n]*\n  namespace: \{\{ \$(?:root)?\.Release\.Namespace \| quote \}\}\n")
 HEADER_BEFORE = re.compile(r'\{\{-?\s*/\*((?:(?!\*/).)*)\*/\s*-?\}\}\s*$', re.S)
 
@@ -430,6 +438,10 @@ def main(chart):
             if not RELEASE_NAMESPACE.match(text, m.start()):
                 problems.append(f"{rel}:{lineno(text, m.start())}: release-namespace: metadata whose name: is not followed by "
                                 "`namespace: {{ $root.Release.Namespace | quote }}`")
+        if path.name != SERVICEACCOUNT_HOME:
+            for m in SERVICEACCOUNT_KIND.finditer(text):
+                problems.append(f"{rel}:{lineno(text, m.start())}: serviceaccount-home: a ServiceAccount written by hand; "
+                                "render it with include \"global-chart.renderServiceAccount\"")
         if home in text:
             problems.append(f"{rel}:{lineno(text, text.index(home))}: chart-home: {home} written by hand; read .Chart.Home")
         if path.suffix != ".tpl":

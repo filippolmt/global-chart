@@ -7,35 +7,9 @@ rules below.
 
 ## Commands
 
-```bash
-make all                    # check + null-sweep + generate + kubeconform + kube-linter
-make check                  # the fast loop; its prerequisites in the Makefile are what it runs (not null-sweep: make all and CI run it)
-make lint-chart             # lint every scenario in TEST_CASES
-make lint-templates         # the mechanical rules of CODING_STANDARDS.md
-make lint-docs              # every file a document or a comment points at exists
-make lint-shell             # a value piped onward goes through printf, not echo
-make lint-glossary          # no phrase GLOSSARY.md avoids with one reading only (`tests/lint-glossary.py` lists them)
-make lint-inheritance       # the schema and docs/values-authors/ state what a job inherits as the jobPodSpec header lists it
-make unit-test              # helm-unittest suites via Docker, then check-basic-auth.py (local helm); SUITE=tests/hpa_test.yaml runs one suite
-make lint-labels            # the triage labels of docs/agents/triage-labels.md exist on GitHub (needs gh)
-make scenario-coverage      # every map or list node of the schema set by a scenario, every type a node accepts used by one
-make schema-descriptions    # every schema property carries a description
-make schema-bounds          # every schema integer has a maximum within 2^53-1, every digit string a digit count
-make lint-release           # Chart.yaml's version is the CHANGELOG's last release, or the one its top section names; a change to charts/ or tests/ since RELEASE_BASE (origin/main) has its entry
-make release VERSION=4.1.0  # the release PR's edit: [Unreleased] renamed, Chart.yaml bumped, README regenerated
-make null-sweep-preflight   # schema/valuesShape, nullItemFields and scenario pod-spec-owner contracts; no mutation renders
-make null-sweep             # preflight, then null every values node and give each map/list the wrong type: render or fail naming its path
-make generate-docs          # regenerate the helm-docs README
-make e2e                    # install/upgrade/rollback/uninstall on a throwaway kind cluster (runs e2e-dryrun first)
-make e2e-dryrun             # every TEST_CASES scenario, server-side dry run against the real API server and CRDs
-make bound-sweep            # every bound value the schema accepts on a scenario node, server-side dry run (runs before make e2e)
-make api-verdict            # every schema/ fixture's API server verdict as its # API accepts / # API rejects markers state (runs before make e2e)
-make e2e-argocd             # the same cluster, synced by Argo CD (hook lifecycle under Argo)
-make render VALUES=tests/test01/values.01.yaml TEMPLATE=workload.yaml  # TEMPLATE left out: the whole chart; SKIP_SCHEMA=1: --skip-schema-validation; BASE=main: diff against that ref, errors included
-make render-diff BASE=main  # every scenario renders the same manifests as BASE: the proof a rename or refactor changes none; QUOTES=ignore when it only quotes
-make mutate FILE=<path> FROM='<text>' TO='<text>' CHECK=<target>  # the proof a check goes red: CHECK green on FILE, red on FROM→TO; FROM must occur exactly once; FILE restored
-make -s scenarios           # the TEST_CASES values files, one per line, for running a check script by hand
-```
+`make help` lists every target with what it runs and its parameters.
+`make -s scenarios` prints the `TEST_CASES` values files, one per line, for
+running a check script by hand.
 
 Releases: chart-releaser publishes on every push to `main` whose `Chart.yaml`
 `version` is not yet released (`skip_existing`). Every PR but a dependency bump
@@ -71,7 +45,8 @@ in README, *Testing & CI*. Rules about when to run what:
   `.claude/hooks/kind-kubeconfig-only.py` blocks a call that does not name it.
   A cluster target starts a stopped kind cluster itself: run the target
   instead of probing the cluster with `kubectl`. How to probe the e2e cluster
-  by hand: `tests/e2e/README.md`.
+  by hand: `tests/e2e/README.md`. After the tests that start the kind cluster,
+  delete it with `make kind-delete`.
 
 Offline renders: `.Capabilities.APIVersions` carries CRDs only during a real
 install, so `helm template` of a KEDA or Gateway API scenario needs the
@@ -168,20 +143,8 @@ Read the pointer before changing the domain it names.
 
 ### Resource Naming Limits
 
-Kubernetes caps a name at 63 characters, so most resources truncate there. Eight
-exceptions, each owned by a name helper in `_helpers.tpl` (the StatefulSet's by
-`validateStatefulSets`, the two key-named ones by `values.schema.json`):
-
-| Resource | Limit |
-|----------|-------|
-| CronJobs | 52 — Kubernetes appends an 11-char timestamp to the Job it creates |
-| StatefulSets | 52, a render `fail` in `validateStatefulSets`, not a truncation: each pod's `controller-revision-hash` label is `<name>-<hash>`, the hash up to 10 chars. Truncating would split the StatefulSet's name from its Service and HPA |
-| `mountedConfigFiles` `name` | 52, DNS-1123 label, enforced by `values.schema.json` — it feeds the pod volume name, and a volume name is a DNS-1123 *label* |
-| Mounted config file ConfigMap | Not truncated at all: a ConfigMap name is a DNS *subdomain*, so it has room the volume does not. Truncating would manufacture the collision `validateNameCollisions` exists to catch |
-| Basic Auth Secret | Not truncated, for the same reason: `<route name>-basic-auth`, a DNS subdomain, on a route name of at most 63 |
-| Release secret store | 253: its `secretStores` key, verbatim, a DNS subdomain enforced by `values.schema.json` (ADR 0025) |
-| Store copy (`secretStoreHookName`) | 253: `<key>-hook`, truncated as a DNS subdomain; a key at the limit truncates back onto the store, which `validateNameCollisions` catches |
-| Role copy (`rbacRoleHookName`) | 253: `<role name>-hook`, truncated as a DNS subdomain, for the same reason |
+Kubernetes caps a name at 63 characters. The exceptions, and the helper owning
+each: the header of `charts/global-chart/templates/_helpers.tpl`.
 
 ## Coding standards
 

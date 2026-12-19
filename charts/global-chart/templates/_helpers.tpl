@@ -1,4 +1,25 @@
 {{/*
+Naming and labels. Every generated name has its helper here, with its
+truncation constant.
+
+Name limits. Kubernetes caps a name at 63 characters, so most resources
+truncate there. Eight exceptions, each owned by a name helper in this file (the
+StatefulSet's by validateStatefulSets, the two key-named ones by
+values.schema.json):
+
+| Resource | Limit |
+|----------|-------|
+| CronJobs | 52 — Kubernetes appends an 11-char timestamp to the Job it creates |
+| StatefulSets | 52, a render `fail` in `validateStatefulSets`, not a truncation: each pod's `controller-revision-hash` label is `<name>-<hash>`, the hash up to 10 chars. Truncating would split the StatefulSet's name from its Service and HPA |
+| `mountedConfigFiles` `name` | 52, DNS-1123 label, enforced by `values.schema.json` — it feeds the pod volume name, and a volume name is a DNS-1123 *label* |
+| Mounted config file ConfigMap | Not truncated at all: a ConfigMap name is a DNS *subdomain*, so it has room the volume does not. Truncating would manufacture the collision `validateNameCollisions` exists to catch |
+| Basic Auth Secret | Not truncated, for the same reason: `<route name>-basic-auth`, a DNS subdomain, on a route name of at most 63 |
+| Release secret store | 253: its `secretStores` key, verbatim, a DNS subdomain enforced by `values.schema.json` (ADR 0025) |
+| Store copy (`secretStoreHookName`) | 253: `<key>-hook`, truncated as a DNS subdomain; a key at the limit truncates back onto the store, which `validateNameCollisions` catches |
+| Role copy (`rbacRoleHookName`) | 253: `<role name>-hook`, truncated as a DNS subdomain, for the same reason |
+*/}}
+
+{{/*
 Truncate a generated name to a limit and drop what the cut leaves dangling.
 Every truncated name goes through here, so the trim rule has one home.
 The trim is a regex over [-._], not `trimSuffix "-"`: a cut can land on a `.`

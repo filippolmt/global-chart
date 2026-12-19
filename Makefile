@@ -288,7 +288,7 @@ unit-test: ## Run helm-unittest via Docker and verify random Basic Auth credenti
 	@python3 tests/check-basic-auth.py $(HELM_API_VERSIONS)
 	@echo "==> All unit tests passed!"
 
-render-diff: ## Render every TEST_CASES scenario on BASE (default main) and on the working tree, and diff them; BASE=<ref> picks the base, QUOTES=ignore reads "x" as x where x stays a string
+render-diff: ## Render every TEST_CASES scenario on BASE (default main) and on the working tree, and diff them, the proof a rename or refactor changes no manifest; BASE=<ref> picks the base, QUOTES=ignore reads "x" as x where x stays a string
 	@echo "==> Diffing the rendered manifests against $(or $(BASE),main)..."
 	@python3 tests/render-diff.py $(if $(filter ignore,$(QUOTES)),--ignore-quotes) $(or $(BASE),main) $(HELM_API_VERSIONS)
 
@@ -838,7 +838,7 @@ install-test01: ## Install test01 (has kubectl pre-step; or use: make install SC
 # Mutate (prove a check goes red)
 # ============================================================================
 
-mutate: ## Prove a check goes red: make CHECK green on FILE, red with FROM replaced by TO once, FILE restored (usage: make mutate FILE=<path> FROM='<text>' TO='<text>' CHECK=<target>)
+mutate: ## Prove a check goes red: make CHECK green on FILE, red with FROM replaced by TO; FROM must occur exactly once; FILE restored (usage: make mutate FILE=<path> FROM='<text>' TO='<text>' CHECK=<target>)
 	@if [ -z "$(FILE)" ] || [ -z "$(CHECK)" ]; then \
 		echo "Usage: make mutate FILE=<path> FROM='<text>' TO='<text>' CHECK=<target>"; \
 		echo "Passes only when FROM occurs exactly once in FILE, and make CHECK passes on FILE and fails on the mutation."; \
@@ -851,7 +851,7 @@ mutate: ## Prove a check goes red: make CHECK green on FILE, red with FROM repla
 # Render (single template debugging)
 # ============================================================================
 
-render: ## Render a values file, with the CRD API versions (usage: make render VALUES=<file> [TEMPLATE=<name>] [SKIP_SCHEMA=1] [BASE=<ref>])
+render: ## Render a values file, with the CRD API versions (usage: make render VALUES=<file> [TEMPLATE=<name>] [SKIP_SCHEMA=1] [BASE=<ref>]); TEMPLATE left out renders the whole chart, SKIP_SCHEMA=1 adds --skip-schema-validation, BASE=<ref> diffs against that ref, errors included
 	@if [ -z "$(VALUES)" ]; then \
 		echo "Usage: make render VALUES=<values-file> [TEMPLATE=<template-name>] [SKIP_SCHEMA=1] [BASE=<ref>]"; \
 		echo "Example: make render VALUES=tests/test01/values.01.yaml TEMPLATE=workload.yaml"; \
