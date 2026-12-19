@@ -288,12 +288,18 @@ validateNameCollisions, which registers their names.
 Returns JSON: SA name -> hookType -> values path -> command, the shape
 minHookWeight reads, as the scans above. A SA no such hook runs as is absent:
 it gets no copy. The ServiceAccount a store copy authenticates as joins with
-the store copy's consumers (secretStoreServiceAccountConsumers, ADR 0025). Which hook runs as which copy is hookReadsServiceAccountCopy's
-answer, not this scan's.
-Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" $root | fromJson }}
+the store copy's consumers (secretStoreServiceAccountConsumers, ADR 0025),
+computed here once: a caller that needs them, hook.yaml for the store role,
+passes `storeSAs` and reads them there. Which hook runs as which copy is
+hookReadsServiceAccountCopy's answer, not this scan's.
+Params: root · storeSAs (optional accumulator dict, filled in place with
+secretStoreServiceAccountConsumers' result: SA name -> hookType -> values path
+-> command); it is full only once the include returns, so read it after the
+call, never before.
+Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" (dict "root" $root "storeSAs" $storeSAs) | fromJson }}
 */}}
 {{- define "global-chart.serviceAccountHookConsumers" -}}
-{{- $root := . -}}
+{{- $root := .root -}}
 {{- $out := dict -}}
 {{- $hooks := dict -}}
 {{- include "global-chart.prereqCopyHooks" (dict "root" $root "out" $hooks) -}}
@@ -305,6 +311,7 @@ Usage: {{ $consumers := include "global-chart.serviceAccountHookConsumers" $root
 {{- end -}}
 {{- range $saName, $byType := (include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson) -}}
   {{- include "global-chart.addPrereqConsumers" (dict "out" $out "key" $saName "byType" $byType) -}}
+  {{- if hasKey $ "storeSAs" -}}{{- $_ := set $.storeSAs $saName $byType -}}{{- end -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}
@@ -340,7 +347,7 @@ with the hooks behind them: each store copy's consumers, under its
 ServiceAccount's name. A store binding an external ServiceAccount is absent:
 its copy names the original (serviceAccountCopyName). The input of
 serviceAccountHookConsumers, which renders the copy with the other
-ServiceAccount copies, and of hook.yaml, which gives it the store role.
+ServiceAccount copies and hands it to hook.yaml for the store role.
 Returns JSON: SA name -> hookType -> values path -> command.
 Usage: {{ $consumers := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
 */}}
