@@ -106,8 +106,15 @@ tests:
             serviceAccount: {}
             rules: []
     asserts:
+      # The default ServiceAccount and the RoleBinding: one document each
       - hasDocuments:
-          count: 3
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: reader-sa, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: reader-rolebinding, matchMany: true }
       - equal:
           path: metadata.name
           value: reader-sa
@@ -227,8 +234,15 @@ tests:
             image: myapp:v1
             serviceAccountName: existing
     asserts:
+      # One copy each of the Role and the RoleBinding
       - hasDocuments:
-          count: 4
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-hook, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-rolebinding-hook, matchMany: true }
       - isKind:
           of: Role
         documentIndex: 2
@@ -262,8 +276,11 @@ tests:
     asserts:
       # the release creates app-sa through the workload, so the copy binds
       # app-sa-hook, the SA hook.yaml copies and the hook's pod runs as (ADR 0011)
+      # One copy of the RoleBinding
       - hasDocuments:
-          count: 4
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-rolebinding-hook, matchMany: true }
       - equal:
           path: subjects[0].name
           value: app-sa-hook
@@ -427,8 +444,15 @@ tests:
             image: myapp:v1
             serviceAccountName: scaler
     asserts:
+      # One copy each of the Role and the RoleBinding
       - hasDocuments:
-          count: 5
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-hook, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-rolebinding-hook, matchMany: true }
       - equal:
           path: metadata.annotations["helm.sh/hook"]
           value: pre-rollback

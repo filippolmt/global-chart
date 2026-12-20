@@ -43,7 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   `<sa>`; `create: false` avoids the second binding only for a ServiceAccount
   the release does not create elsewhere. A store copy whose name
   lands on another store fails the render. `tests/secretstore.yaml` gains a
-  `pre-install` hook reading both stores.
+  `pre-install` hook reading both stores, and a `post-delete` hook running as
+  the store's own ServiceAccount (`create: false`): one copy
+  `eso-secret-store-hook`, at the store row, with both hooks' phases (issue
+  #367).
 
 ### Changed
 
@@ -63,6 +66,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   copy renders, at the store row, with the union of both sources' phases
   (issue #364). The case counts only the documents named `<sa>-hook`
   (`filterAware`) (issue #368).
+- The suites count only the documents a case tests (issue #373): in
+  `hook_test.yaml`, `cronjob_test.yaml`, `externalsecret_test.yaml` and
+  `rbac_test.yaml`, a whole-template `hasDocuments` count that also covered
+  documents the case does not test is now a `filterAware` count over the
+  documents named by the copy, prereq, Job or ServiceAccount under test, so an
+  unrelated document in the same template no longer breaks it. A count that is
+  the property under test stays whole.
 - `make e2e` waits for the StatefulSet to recreate `store-0` (`kubectl wait
   --for=create`) before waiting for it to be Ready: a `wait` on the pod not
   yet recreated failed at once with NotFound, a flake seen on PR #372.
