@@ -63,6 +63,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   copy renders, at the store row, with the union of both sources' phases
   (issue #364). The case counts only the documents named `<sa>-hook`
   (`filterAware`) (issue #368).
+- `make e2e` waits for the StatefulSet to recreate `store-0` (`kubectl wait
+  --for=create`) before waiting for it to be Ready: a `wait` on the pod not
+  yet recreated failed at once with NotFound, a flake seen on PR #372.
+- `make e2e-argocd` waits for `argocd-redis` to roll out before the first
+  sync: with redis not up, the controller's cache calls time out and the sync
+  ends `ComparisonError ... DeadlineExceeded`, the flake seen on PR #372 and
+  on two Renovate PRs. On a failure, CI also dumps the `argocd` pods and the
+  repo-server and redis logs.
 
 ## [5.0.0] — 2026-11-13
 
