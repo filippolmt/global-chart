@@ -170,6 +170,9 @@ jobs:
           kubectl -n argocd get application e2e -o yaml || true
           kubectl -n global-chart-argocd get all,sa,cm,secret,externalsecret || true
           kubectl -n argocd logs statefulset/argocd-application-controller --tail=100 || true
+          kubectl -n argocd get pods -o wide || true
+          kubectl -n argocd logs deploy/argocd-repo-server --tail=100 || true
+          kubectl -n argocd logs deploy/argocd-redis --all-containers --tail=50 || true
 
   # The release runs here, not in a workflow of its own, so it cannot start
   # before the checks: `needs` is a real dependency, while two workflows on the

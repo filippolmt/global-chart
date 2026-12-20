@@ -615,6 +615,7 @@ kind-argocd: kind-cluster ## Install Argo CD (core) into the e2e kind cluster
 		-f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/core-install.yaml >/dev/null
 	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status statefulset/argocd-application-controller --timeout=300s >/dev/null
 	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status deploy/argocd-repo-server --timeout=300s >/dev/null
+	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status deploy/argocd-redis --timeout=300s >/dev/null
 
 kind-delete: ## Delete the e2e kind cluster
 	@if [ -x "$(KIND)" ]; then $(KIND) delete cluster --name "$(KIND_CLUSTER)"; fi
@@ -720,8 +721,10 @@ e2e: kind-cluster kind-keda kind-eso check-helm-floor e2e-dryrun bound-sweep api
 		|| { echo "FAIL: the claim data-$$sts-0 is not Bound"; kubectl -n $$ns get pvc; exit 1; }; \
 	kubectl -n $$ns exec $$sts-0 -- sh -c 'echo e2e > /data/marker'; \
 	kubectl -n $$ns delete pod $$sts-0 --wait=true >/dev/null; \
-	kubectl -n $$ns wait --for=condition=Ready pod/$$sts-0 --timeout=180s >/dev/null \
+	kubectl -n $$ns wait --for=create pod/$$sts-0 --timeout=60s >/dev/null \
 		|| { echo "FAIL: the StatefulSet did not recreate its pod"; exit 1; }; \
+	kubectl -n $$ns wait --for=condition=Ready pod/$$sts-0 --timeout=180s >/dev/null \
+		|| { echo "FAIL: the StatefulSet's recreated pod never became Ready"; exit 1; }; \
 	[ "$$(kubectl -n $$ns exec $$sts-0 -- cat /data/marker)" = "e2e" ] \
 		|| { echo "FAIL: the file written on the claim did not survive the pod's replacement"; exit 1; }; \
 	echo "    StatefulSet ready behind its headless Service; its claim kept the data across a pod replacement"; \
