@@ -24,11 +24,12 @@
   One copy per SA, whatever the number of hooks and their scope: phases
   aggregated, weight from the earliest consumer, role prereq, or store for the
   SA a release secret store's copy authenticates as (ADR 0025), so it is in
-  place with the store copy, before the ExternalSecret copies.
+  place with the store copy, before the ExternalSecret copies. The store SAs
+  come from serviceAccountHookConsumers, which fills $storeSAs (issue #364).
 */ -}}
 {{- $releaseSAs := include "global-chart.releaseServiceAccounts" $root | fromJson }}
-{{- $storeSAs := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
-{{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" $root | fromJson) }}
+{{- $storeSAs := dict }}
+{{- range $saName, $consumers := (include "global-chart.serviceAccountHookConsumers" (dict "root" $root "storeSAs" $storeSAs) | fromJson) }}
 {{- $sa := index $releaseSAs $saName }}
 {{- $hookAnnotations := include "global-chart.hookAnnotations" (dict "hookType" (keys $consumers | sortAlpha | join ",") "role" (ternary "store" "prereq" (hasKey $storeSAs $saName)) "weight" (include "global-chart.minHookWeight" (dict "hooks" $consumers))) }}
 ---
