@@ -347,7 +347,8 @@ with the hooks behind them: each store copy's consumers, under its
 ServiceAccount's name. A store binding an external ServiceAccount is absent:
 its copy names the original (serviceAccountCopyName). The input of
 serviceAccountHookConsumers, which renders the copy with the other
-ServiceAccount copies and hands it to hook.yaml for the store role.
+ServiceAccount copies; hook.yaml reads its result there, through storeSAs, for
+the store role.
 Returns JSON: SA name -> hookType -> values path -> command.
 Usage: {{ $consumers := include "global-chart.secretStoreServiceAccountConsumers" $root | fromJson }}
 */}}

@@ -49,9 +49,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - Regenerated both chart READMEs with helm-docs v1.16.1.
 - `hook.yaml` reads the release secret stores' ServiceAccount consumers from
-  `serviceAccountHookConsumers`, which computes them once per render of the
-  ServiceAccount copies, instead of computing them a second time to pick the
-  `store` role (issue #364). No rendered output changes.
+  `serviceAccountHookConsumers`, which computes them once for `hook.yaml`,
+  instead of computing them a second time to pick the `store` role (issue
+  #364). No rendered output changes.
 
 ### Tests
 
