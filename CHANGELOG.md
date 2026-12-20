@@ -61,7 +61,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `secretstore-copy_test.yaml` pins the mixed ServiceAccount copy: a hook runs
   as the ServiceAccount a release secret store's copy authenticates as, and one
   copy renders, at the store row, with the union of both sources' phases
-  (issue #364).
+  (issue #364). The case counts only the documents named `<sa>-hook`
+  (`filterAware`), not every document `hook.yaml` renders (issue #368).
 
 ## [5.0.0] — 2026-11-13
 
