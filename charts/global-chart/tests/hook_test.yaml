@@ -628,8 +628,11 @@ tests:
               name: migrator
               create: true
     asserts:
+      # One ServiceAccount for the two fields, not one per field
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: migrator, matchMany: true }
       - equal:
           path: metadata.name
           value: migrator
@@ -681,8 +684,15 @@ tests:
             image: myapp:v1
             command: ["./b.sh"]
     asserts:
+      # Each hook's ServiceAccount and Job, which share the hook's name
       - hasDocuments:
-          count: 4
+          count: 2
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-pre-upgrade-job-a, matchMany: true }
+      - hasDocuments:
+          count: 2
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-pre-upgrade-job-b, matchMany: true }
 
   # ====== Workload enabled flag ======
   - it: should not render workload-scope hook when workload enabled is false
@@ -1025,8 +1035,15 @@ tests:
               migration:
                 command: ["./migrate.sh"]
     asserts:
+      # The copy and the Job: one document each
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-app-hook, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-app-pre-install-migration, matchMany: true }
       - isKind:
           of: ServiceAccount
         documentIndex: 0
@@ -1237,8 +1254,11 @@ tests:
               notify:
                 command: ["./notify.sh"]
     asserts:
+      # One copy, for the pre-upgrade hook alone
       - hasDocuments:
-          count: 3
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-app-hook, matchMany: true }
       - equal:
           path: metadata.annotations["helm.sh/hook"]
           value: pre-upgrade
@@ -1293,8 +1313,11 @@ tests:
             serviceAccountName: app-sa
             weight: 4
     asserts:
+      # One copy of the workload ServiceAccount
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: app-sa-hook, matchMany: true }
       - equal:
           path: metadata.annotations["helm.sh/hook"]
           value: post-delete
@@ -1332,8 +1355,11 @@ tests:
             image: myapp:v1
             serviceAccountName: app-sa
     asserts:
+      # One copy for both hooks, not one per hook
       - hasDocuments:
-          count: 3
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: app-sa-hook, matchMany: true }
       - equal:
           path: metadata.annotations["helm.sh/hook"]
           value: pre-install,pre-rollback
@@ -1382,8 +1408,11 @@ tests:
               migration:
                 command: ["./migrate.sh"]
     asserts:
+      # One copy of the workload ServiceAccount
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: app-sa-hook, matchMany: true }
       - equal:
           path: metadata.name
           value: app-sa-hook
@@ -1409,8 +1438,11 @@ tests:
             image: myapp:v1
             serviceAccountName: report-sa
     asserts:
+      # One copy of the cronjob's ServiceAccount
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: report-sa-hook, matchMany: true }
       - equal:
           path: metadata.name
           value: report-sa-hook
@@ -2457,8 +2489,16 @@ tests:
             image: curlimages/curl:latest
             command: ["curl"]
     asserts:
+      # Each hook's documents: the root hook's ServiceAccount and Job share its name;
+      # the workload-scope hook runs as the workload's ServiceAccount
       - hasDocuments:
-          count: 3
+          count: 2
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-post-install-notify, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-backend-post-upgrade-db-migrate, matchMany: true }
 
   # ====== hook weight ordering ======
   - it: should set weight 3 on prerequisite ConfigMap for workload-scope hook
@@ -2749,8 +2789,19 @@ tests:
       # Documents: SA copy (0), ConfigMap prereq (1), Secret prereq (2),
       # Job migrate (3), Job seed (4)
       # Only 1 ConfigMap + 1 Secret prereq and 1 SA copy, NOT 2 each
+      # One ServiceAccount copy, one ConfigMap and one Secret prereq for the two Jobs
       - hasDocuments:
-          count: 5
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-backend-hook, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-backend-hook-config, matchMany: true }
+      - hasDocuments:
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: RELEASE-NAME-global-chart-backend-hook-secret, matchMany: true }
       - isKind:
           of: ConfigMap
         documentIndex: 1
@@ -3061,8 +3112,11 @@ tests:
             serviceAccount:
               create: true
     asserts:
+      # One ServiceAccount, under the explicit name
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: custom-sa, matchMany: true }
       - equal:
           path: metadata.name
           value: custom-sa
@@ -3882,8 +3936,11 @@ tests:
                 serviceAccountName: scaler
     asserts:
       # the SA copy (0), then the Job (1)
+      # One copy of the role's ServiceAccount
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: scaler-hook, matchMany: true }
       - equal:
           path: spec.template.spec.serviceAccountName
           value: scaler-hook

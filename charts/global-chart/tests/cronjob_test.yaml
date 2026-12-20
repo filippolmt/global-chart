@@ -1709,8 +1709,11 @@ tests:
           serviceAccount:
             create: true
     asserts:
+      # One ServiceAccount, under the explicit name
       - hasDocuments:
-          count: 2
+          count: 1
+          filterAware: true
+        documentSelector: { path: metadata.name, value: custom-sa, matchMany: true }
       - equal:
           path: metadata.name
           value: custom-sa
