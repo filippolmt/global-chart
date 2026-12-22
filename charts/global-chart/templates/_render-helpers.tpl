@@ -665,8 +665,7 @@ The HTTPRoutes the release renders (issues #195, #196), as a JSON list of
 httpRoutes entry, both named by gatewayRouteName. errCtx is the values path of
 the route, single tells the shorthand from a map entry. The single home of
 that list, read by
-httproute.yaml, validateNameCollisions, validateRoutingConflict and NOTES.txt:
-together they are the HTTP routing layer.
+httproute.yaml, securitypolicy.yaml, validateNameCollisions and NOTES.txt.
 Usage: {{- range (include "global-chart.httpRouteEntries" . | fromJsonArray) }}
 Routes come back through JSON, so their numbers are float64: see the file
 header.

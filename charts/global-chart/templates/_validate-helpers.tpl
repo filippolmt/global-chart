@@ -8,7 +8,7 @@ from deploymentValuesPath below: never printf either inline, and pass it to a
 helper as errCtx. Two kinds of message keep another shape, each because it
 has no path to lead with: a helper's own invariant ("<helper>: …", a chart
 bug, not a values one), and a conflict between entries (name collisions, the
-fullname, ingress with httpRoute). A null read from values fails through
+fullname). A null read from values fails through
 rejectNull (_render-helpers.tpl), naming its key (issue #191). The shape and
 its exceptions are mirrored by FAIL_SHAPE in tests/lint-templates.py, which
 checks every fail against them: change both.
@@ -806,28 +806,6 @@ Usage: {{- include "global-chart.requireGatewayApiCrd" (dict "root" $root "kind"
   {{- fail (printf "requireGatewayApiCrd: no release is known for kind %q; add its row" $kind) -}}
 {{- end -}}
 {{- include "global-chart.requireCrd" (dict "root" .root "apiVersion" (printf "gateway.networking.k8s.io/v1/%s" $kind) "install" (printf "Install the Gateway API CRDs, release %s or later (the first to serve %s at v1)," (index $since $kind) $kind) "errCtx" .errCtx) -}}
-{{- end }}
-
-{{/*
-Validate that the Ingress and the HTTPRoutes are not both rendered.
-The chart supports one HTTP routing layer per release: the Ingress, or the
-HTTPRoutes (the single httpRoute and the httpRoutes entries alike, listed by
-httpRouteEntries — two forms of one layer, so they coexist). Both would answer
-the same hostnames from two places. The L4 routes (tcpRoutes, udpRoutes) are
-not a routing layer and coexist with either.
-Called from validate.yaml. Emits nothing on success.
-*/}}
-{{- define "global-chart.validateRoutingConflict" -}}
-{{- $ing := default (dict) .Values.ingress -}}
-{{- if $ing.enabled -}}
-  {{- with (include "global-chart.httpRouteEntries" . | fromJsonArray) -}}
-    {{- $first := first . -}}
-    {{- if $first.single -}}
-      {{- fail "Both .Values.ingress.enabled and .Values.httpRoute.enabled are true. The chart supports only one HTTP routing layer per release. Disable one (set enabled: false) to proceed." -}}
-    {{- end -}}
-    {{- fail (printf "Both .Values.ingress.enabled and .Values.%s are set. The chart supports only one HTTP routing layer per release, and every httpRoutes entry is part of it. Disable the ingress, or drop the httpRoutes entries." $first.errCtx) -}}
-  {{- end -}}
-{{- end -}}
 {{- end }}
 
 {{/*

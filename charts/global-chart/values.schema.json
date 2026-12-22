@@ -18,10 +18,10 @@
       "propertyNames": { "$ref": "#/$defs/deploymentName" },
       "additionalProperties": { "$ref": "#/$defs/deployment" }
     },
-    "ingress": { "description": "The single Ingress of the release, rendered when enabled. Part of the HTTP routing layer: it excludes httpRoute and httpRoutes.", "$ref": "#/$defs/ingress" },
-    "httpRoute": { "description": "The single HTTPRoute of the release (Gateway API), rendered when enabled. Excludes ingress; coexists with httpRoutes.", "$ref": "#/$defs/httpRoute" },
+    "ingress": { "description": "The single Ingress of the release, rendered when enabled. Coexists with httpRoute and httpRoutes.", "$ref": "#/$defs/ingress" },
+    "httpRoute": { "description": "The single HTTPRoute of the release (Gateway API), rendered when enabled. Coexists with ingress and httpRoutes.", "$ref": "#/$defs/httpRoute" },
     "httpRoutes": {
-      "description": "HTTPRoutes keyed by name, each rendered as <fullname>-<key> (issue #195). An entry present is a route rendered. Excludes ingress; coexists with httpRoute.",
+      "description": "HTTPRoutes keyed by name, each rendered as <fullname>-<key> (issue #195). An entry present is a route rendered. Coexists with ingress and httpRoute.",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/dns1123Label", "maxLength": 63 },
       "additionalProperties": { "$ref": "#/$defs/httpRouteEntry" }
@@ -1422,7 +1422,7 @@
     "ingress": {
       "type": "object",
       "properties": {
-        "enabled": { "description": "Render the Ingress; false when unset. true together with httpRoute.enabled or any httpRoutes entry fails the render: one HTTP routing layer per release.", "type": "boolean" },
+        "enabled": { "description": "Render the Ingress; false when unset.", "type": "boolean" },
         "className": { "description": "Rendered as spec.ingressClassName; \"\" leaves it out, so the cluster's default IngressClass applies. The chart's values.yaml sets nginx.", "type": "string" },
         "annotations": {
           "description": "Annotations on the Ingress, merged over global.commonAnnotations.",
@@ -1481,7 +1481,7 @@
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/httpRouteFields" }],
       "properties": {
-        "enabled": { "description": "Renders the single HTTPRoute, named <fullname>. Default false. Enabled, parentRefs and rules must each hold at least one entry, or the render fails; it excludes ingress, since both are the HTTP routing layer.", "type": "boolean" }
+        "enabled": { "description": "Renders the single HTTPRoute, named <fullname>. Default false. Enabled, parentRefs and rules must each hold at least one entry, or the render fails.", "type": "boolean" }
       },
       "unevaluatedProperties": false
     },

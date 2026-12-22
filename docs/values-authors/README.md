@@ -13,7 +13,7 @@ own Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
 named `<fullname>-<name>` (`<release>-global-chart` unless the release name
 already contains `global-chart`, or `nameOverride` / `fullnameOverride` say
 otherwise). Around them: CronJobs and Helm hook
-Jobs, ExternalSecrets, an Ingress or Gateway API routes, RBAC, KEDA.
+Jobs, ExternalSecrets, an Ingress, Gateway API routes or both, RBAC, KEDA.
 
 Every field is in `charts/global-chart/values.schema.json`, with its
 `description`. The chart's own objects are closed: a key the schema does not

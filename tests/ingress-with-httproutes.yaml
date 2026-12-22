@@ -1,0 +1,49 @@
+# Ingress next to both HTTPRoute forms (issue #378): app.example.com is on the
+# Ingress and on httpRoute, as during a migration to the Gateway API;
+# tracker.example.com stays on the Ingress only.
+workloads:
+  web:
+    image: nginx:1.25
+    service:
+      port: 8080
+  tracker:
+    image: traccar/traccar:6.6
+    service:
+      port: 8082
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: app.example.com
+      workload: web
+      paths:
+        - path: /
+          pathType: Prefix
+    - host: tracker.example.com
+      workload: tracker
+      paths:
+        - path: /
+          pathType: Prefix
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: envoy-gateway-system
+  hostnames:
+    - app.example.com
+  rules:
+    - backendRefs:
+        - workload: web
+
+httpRoutes:
+  preview:
+    parentRefs:
+      - name: shared-gateway
+        namespace: envoy-gateway-system
+    hostnames:
+      - preview.example.com
+    rules:
+      - backendRefs:
+          - workload: web

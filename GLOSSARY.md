@@ -42,7 +42,7 @@ The port a workload's Service exposes when no other is declared. It is the only 
 _Avoid_: default port, first port, http port
 
 **HTTP routing layer**:
-The single point of the release through which HTTP traffic reaches the workloads: an Ingress or the Gateway's HTTP routes, never both. There can be more than one HTTP route (one per hostname or per Gateway) and they remain a single layer: what counts is the resource kind, not the number. One per release, because two layers on the same hostnames are two answers to the same question, and which one wins is decided by the infrastructure, not by the chart. It concerns HTTP only: L4 routes are not a routing layer and do not compete with it.
+The resources through which HTTP traffic reaches the workloads: the Ingress, the Gateway's HTTP routes, or both. When both carry a hostname, the infrastructure (DNS) decides which one gets its traffic, not the chart. L4 routes are not part of it.
 _Avoid_: routing layer (without "HTTP"), ingress layer, exposure layer
 
 **L4 route**:
