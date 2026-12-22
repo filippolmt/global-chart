@@ -2,6 +2,43 @@ apiVersion: v1
 entries:
   global-chart:
   - apiVersion: v2
+    created: "2026-12-22T14:56:35.772272077Z"
+    description: Reusable Helm chart for multi-workload Kubernetes applications—Deployments,
+      StatefulSets, Services, Ingress, CronJobs, Hooks, ExternalSecrets, RBAC, HPA,
+      PDB, NetworkPolicy, and more.
+    digest: 4d8cc3c1cc467693fe6c4bf7bde95774b28544a3c4e7200014306ddd99284a08
+    home: https://github.com/filippolmt/global-chart
+    icon: https://helm.sh/img/helm.svg
+    keywords:
+    - deployment
+    - workload
+    - statefulset
+    - service
+    - ingress
+    - cronjob
+    - hooks
+    - kubernetes
+    - multi-deployment
+    - multi-workload
+    - pdb
+    - network-policy
+    - hpa
+    - autoscaling
+    - keda
+    - gateway-api
+    - external-secrets
+    kubeVersion: '>=1.27.0-0'
+    maintainers:
+    - name: Filippo Merante Caparrotta
+      url: https://github.com/filippolmt
+    name: global-chart
+    sources:
+    - https://github.com/filippolmt/global-chart
+    type: application
+    urls:
+    - https://github.com/filippolmt/global-chart/releases/download/global-chart-5.2.0/global-chart-5.2.0.tgz
+    version: 5.2.0
+  - apiVersion: v2
     created: "2026-12-20T17:44:15.001899709Z"
     description: Reusable Helm chart for multi-workload Kubernetes applications—Deployments,
       StatefulSets, Services, Ingress, CronJobs, Hooks, ExternalSecrets, RBAC, HPA,
@@ -1338,4 +1375,4 @@ entries:
     urls:
     - https://github.com/filippolmt/global-chart/releases/download/raw-0.1.0/raw-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-20T17:44:15.220221299Z"
+generated: "2026-12-22T14:56:35.772361629Z"
