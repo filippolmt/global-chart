@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **`ingress` renders together with `httpRoute` and `httpRoutes`** (issue
+  #378). Until now enabling them in one release failed the render. They may
+  share hostnames: DNS decides which one gets the traffic, so a release can
+  move from an Ingress to the Gateway API without downtime, or keep one
+  hostname on the Ingress. README, *Moving from an Ingress to the Gateway
+  API*. Values that rendered before render the same.
+
+### Tests
+
+- New scenario `tests/ingress-with-httproutes.yaml` (issue #378): an Ingress
+  next to both HTTPRoute forms, one hostname shared. The two `bad-values/fail`
+  fixtures of the removed conflict are gone, and the suites assert that both
+  kinds render and that NOTES lists the hosts of both.
+
 ## [5.1.0] — 2026-12-20
 
 ### Added

@@ -416,10 +416,10 @@ ingress:
     #     - path: /
     #       pathType: Prefix
 
-# -- HTTPRoute (Gateway API v1) — alternative to Ingress.
+# -- HTTPRoute (Gateway API v1), alone or next to the Ingress.
 # The chart renders HTTPRoutes and optional Envoy Basic Auth or JWT resources; the referenced Gateway must be
 # managed externally (e.g. by your platform team or a separate infra chart).
-# Mutually exclusive with `ingress.enabled` — enabling both fails template render.
+# With `ingress.enabled` both render, and DNS decides which one serves a hostname they share.
 httpRoute:
   # -- Enable HTTPRoute rendering. The render fails unless the cluster serves
   # gateway.networking.k8s.io/v1 HTTPRoute (Gateway API v1.0.0 or later); an
@@ -497,8 +497,7 @@ httpRoute:
 # release whose hostnames reach different workloads, or attach to different
 # Gateways. Each entry has the fields of `httpRoute` without `enabled`: an entry
 # present is a route rendered, so `parentRefs` and `rules` are required. They
-# coexist with `httpRoute`, the single-route shorthand: together they are the
-# HTTP routing layer, which excludes `ingress`.
+# coexist with `httpRoute`, the single-route shorthand, and with `ingress`.
 httpRoutes: {}
   # Example:
   # traccar-web:

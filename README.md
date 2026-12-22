@@ -15,7 +15,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Image can be a string (`nginx:1.25`) or a map (`repository/tag/digest`), held by the schema to the reference grammar the kubelet parses; `tag` is a string, so quote a numeric-looking one (`"1.20"`). Probes, resources, autoscaling (HPA), scheduling constraints, extra containers/init containers, pod recreation bumps, and ConfigMap/Secret `envFrom` are all configurable. `command`/`args` override the image entrypoint per workload, so one image can back several workloads (web, worker, …); they are never inherited by the workload's hooks/cronJobs.
 - **Networking**
   First-class Service configuration (with per-service annotations) plus optional Ingress with TLS, class annotations, and routes to specific workloads. DNS options and host aliases can be defined per workload.
-  HTTP reaches the workloads through one routing layer, Ingress or Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), never both. Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside either (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`.
+  HTTP reaches the workloads through an Ingress, Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), or both (see [Moving from an Ingress to the Gateway API](#moving-from-an-ingress-to-the-gateway-api)). Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside them (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`.
   Envoy Gateway users can opt into [per-HTTPRoute Basic Auth](#protecting-an-httproute-with-envoy-basic-auth); stable credentials require the Argo CD configuration below. Or into [per-HTTPRoute JWT authentication](#protecting-an-httproute-with-envoy-jwt-authentication), such as the token an identity-aware proxy injects.
 - **Configuration distribution**
   Inline ConfigMap/Secret data, mounted config files (single file) or bundles (projected lists of files), and `volumes` in the native Kubernetes form (any volume source) are supported.
@@ -390,7 +390,7 @@ reach different workloads, or attach to different Gateways, need two routes.
 `httpRoutes` is a map: one HTTPRoute per entry, named `<fullname>-<key>`, with
 the fields of `httpRoute` minus `enabled` (an entry present is a route
 rendered). `httpRoute` stays the shorthand for one route and coexists with the
-map; together they are the HTTP routing layer, so neither goes with `ingress`.
+map, and both coexist with `ingress`.
 
 ```yaml
 httpRoute:
@@ -407,6 +407,28 @@ httpRoutes:
     rules:
       - backendRefs: [{ workload: traccar }]
 ```
+
+## Moving from an Ingress to the Gateway API
+
+`ingress`, `httpRoute` and `httpRoutes` render together, even with the same
+hostname on more than one of them. The chart does not pick a winner: DNS decides
+which one gets the traffic. That allows a move without downtime:
+
+1. Add the HTTPRoute and leave `ingress` as it is.
+2. Test the route on the Gateway's address, before any DNS change:
+   `curl --resolve app.example.com:443:<gateway-ip> https://app.example.com/`.
+3. Move the DNS record to the Gateway. Moving it back is the rollback.
+4. Once the move has held, remove the host from `ingress.hosts`, or set
+   `ingress.enabled: false` when it was the last one.
+
+A hostname that cannot move stays on the Ingress for as long as it needs to.
+
+**external-dns** that watches both kinds normally keeps a shared hostname's
+record on the resource that acquired it first, and hands it over once that
+resource stops declaring the hostname
+([FAQ](https://github.com/kubernetes-sigs/external-dns/blob/master/docs/faq.md)).
+The record then moves at step 4, not at step 3, and the rollback is to add the
+host back to the Ingress and take it off the route.
 
 ## Protecting an HTTPRoute with Envoy Basic Auth
 
@@ -727,6 +749,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `httproute-canary.yaml`          | HTTPRoute with weighted backends                                                          |
 | `httproute-filters.yaml`         | HTTPRoute rule filters                                                                    |
 | `httproutes.yaml`                | `httpRoutes` entries next to `httpRoute`, a redirect-only route                           |
+| `ingress-with-httproutes.yaml`   | An Ingress next to `httpRoute` and `httpRoutes`, one hostname shared                     |
 | `l4routes.yaml`                  | TCPRoute and UDPRoute to named extra ports and a Service, beside an HTTPRoute             |
 | `keda.yaml`                      | KEDA ScaledObject and TriggerAuthentication                                               |
 | `rbac.yaml`                      | RBAC with roles and service accounts                                                      |

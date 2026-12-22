@@ -129,7 +129,7 @@ COPY = re.compile(r"^\(?\s*(deepCopy|dict|list|append|include|fromJson|fromJsonA
 DEFINE = re.compile(r"\{\{-?\s*define\s")
 FAIL = re.compile(r"\bfail\s+(\(\s*printf\s+\"|\")((?:[^\"\\]|\\.)*)\"", re.S)
 FAIL_ANY = re.compile(r"\bfail\s+(?!\(\s*printf\s+\"|\")(\S+)")
-EXCEPTIONS = ("Name collision: ", "The fullname ", "Both .Values.ingress")
+EXCEPTIONS = ("Name collision: ", "The fullname ")
 KIND_ONLY = re.compile(r'\$kindOnly\s*:=\s*dict\s+(.*?)\}\}', re.S)
 DICT_OF_LISTS = re.compile(r'"(\w+)"\s*\(list\s+([^)]*)\)')
 PROBE_HANDLERS = re.compile(r'define "global-chart\.validateProbeHandler".*?\$handlers\s*:=\s*list\s+([^}]*?)\s*-?\}\}', re.S)

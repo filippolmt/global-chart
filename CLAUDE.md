@@ -136,8 +136,9 @@ Read the pointer before changing the domain it names.
    for the Service and `containerPorts` for the pod, and every consumer reads
    those helpers. Rules and the bugs behind them (issue #82): the headers in
    `_render-helpers.tpl`.
-9. **Routing**: one *HTTP routing layer* (Ingress or HTTPRoutes), any number
-   of *L4 routes*. Rules: the headers of `l4routes.yaml` and `resolveBackend`.
+9. **Routing**: the *HTTP routing layer* is the Ingress, any number of
+   HTTPRoutes, or both, shared hostnames included; *L4 routes* sit beside it.
+   Rules: the headers of `l4routes.yaml` and `resolveBackend`.
 10. **Scope**: the chart renders only what it can validate, with no free-form
     manifest field. ADR 0019.
 

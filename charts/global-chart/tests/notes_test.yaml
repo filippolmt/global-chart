@@ -151,6 +151,26 @@ tests:
       - matchRegexRaw:
           pattern: "HTTPRoute myrel-global-chart-traccar \\(httpRoutes\\.traccar\\)\\. Hostnames:\\n  - traccar\\.example\\.com\\n\\nBound to Gateway\\(s\\):\\n  - direct-gw \\(listener: https\\)"
 
+  - it: should list the Ingress hosts and the HTTPRoute hostnames together (issue #378)
+    release:
+      name: myrel
+    set:
+      ingress:
+        enabled: true
+        hosts:
+          - { host: app.example.com, service: { name: x, port: 80 }, paths: [{ path: / }] }
+          - { host: legacy.example.com, service: { name: y, port: 80 }, paths: [{ path: / }] }
+      httpRoute:
+        enabled: true
+        parentRefs: [{ name: gw }]
+        hostnames: [app.example.com]
+        rules: [{ backendRefs: [{ service: { name: x } }] }]
+    asserts:
+      - matchRegexRaw:
+          pattern: "Ingress is enabled:\\n  - app\\.example\\.com\\n  - legacy\\.example\\.com\\n"
+      - matchRegexRaw:
+          pattern: "HTTPRoute myrel-global-chart \\(httpRoute\\)\\. Hostnames:\\n  - app\\.example\\.com\\n"
+
   - it: should not print a Hostnames header for an HTTPRoute without hostnames
     set:
       httpRoutes:

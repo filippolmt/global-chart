@@ -192,8 +192,10 @@ tests:
           errorMessage: "httpRoute.rules[0].backendRefs[0]: must specify either 'workload' (name of a workload) or 'service.name' (explicit service name)"
         template: templates/httproute.yaml
 
-  # ====== 10. ingress.enabled and httpRoute.enabled both true (routing conflict) ======
-  - it: should fail when both ingress.enabled and httpRoute.enabled are true
+  # ====== 10. The Ingress and the HTTPRoutes in one release (issue #378) ======
+  - it: should render the Ingress and the single HTTPRoute on a shared hostname
+    release:
+      name: myrel
     set:
       workloads:
         api:
@@ -222,9 +224,74 @@ tests:
             backendRefs:
               - workload: api
     asserts:
-      - failedTemplate:
-          errorMessage: "Both .Values.ingress.enabled and .Values.httpRoute.enabled are true. The chart supports only one HTTP routing layer per release. Disable one (set enabled: false) to proceed."
-        template: templates/validate/validate.yaml
+      - containsDocument:
+          kind: Ingress
+          apiVersion: networking.k8s.io/v1
+          name: myrel-global-chart
+        template: templates/ingress.yaml
+      - equal:
+          path: spec.rules[0].host
+          value: app.example.com
+        template: templates/ingress.yaml
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service
+          value: { name: myrel-global-chart-api, port: { number: 8080 } }
+        template: templates/ingress.yaml
+      - containsDocument:
+          kind: HTTPRoute
+          apiVersion: gateway.networking.k8s.io/v1
+          name: myrel-global-chart
+        template: templates/httproute.yaml
+      - equal:
+          path: spec.hostnames
+          value: [app.example.com]
+        template: templates/httproute.yaml
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{ name: myrel-global-chart-api, port: 8080 }]
+        template: templates/httproute.yaml
+
+  - it: should render the Ingress and an httpRoutes entry
+    release:
+      name: myrel
+    set:
+      workloads:
+        api: { image: nginx:1.25 }
+      ingress:
+        enabled: true
+        hosts: [{ host: example.com, workload: api, paths: [{ path: / }] }]
+      httpRoutes:
+        web:
+          parentRefs: [{ name: gw }]
+          hostnames: [web.example.com]
+          rules: [{ backendRefs: [{ workload: api }] }]
+    asserts:
+      - containsDocument:
+          kind: Ingress
+          apiVersion: networking.k8s.io/v1
+          name: myrel-global-chart
+        template: templates/ingress.yaml
+      - equal:
+          path: spec.rules[0].host
+          value: example.com
+        template: templates/ingress.yaml
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service
+          value: { name: myrel-global-chart-api, port: { number: 80 } }
+        template: templates/ingress.yaml
+      - containsDocument:
+          kind: HTTPRoute
+          apiVersion: gateway.networking.k8s.io/v1
+          name: myrel-global-chart-web
+        template: templates/httproute.yaml
+      - equal:
+          path: spec.hostnames
+          value: [web.example.com]
+        template: templates/httproute.yaml
+      - equal:
+          path: spec.rules[0].backendRefs
+          value: [{ name: myrel-global-chart-api, port: 80 }]
+        template: templates/httproute.yaml
 
   # ====== 11. ingress only — no fail, Ingress rendered ======
   - it: should render Ingress only when ingress.enabled is true and httpRoute.enabled is false
