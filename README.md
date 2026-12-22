@@ -418,17 +418,31 @@ which one gets the traffic. That allows a move without downtime:
 2. Test the route on the Gateway's address, before any DNS change:
    `curl --resolve app.example.com:443:<gateway-ip> https://app.example.com/`.
 3. Move the DNS record to the Gateway. Moving it back is the rollback.
-4. Once the move has held, remove the host from `ingress.hosts`, or set
-   `ingress.enabled: false` when it was the last one.
+4. Once the move has held, remove the host from `ingress.hosts` and
+   `ingress.tls`, or set `ingress.enabled: false` when it was the last one.
 
 A hostname that cannot move stays on the Ingress for as long as it needs to.
 
-**external-dns** that watches both kinds normally keeps a shared hostname's
-record on the resource that acquired it first, and hands it over once that
-resource stops declaring the hostname
-([FAQ](https://github.com/kubernetes-sigs/external-dns/blob/master/docs/faq.md)).
-The record then moves at step 4, not at step 3, and the rollback is to add the
-host back to the Ingress and take it off the route.
+**With external-dns** watching both kinds, annotations move the record while
+the Ingress keeps serving the host. Removing the host from the Ingress would
+move it too, but clients with the old record cached would reach an ingress
+controller that no longer serves it.
+
+- At step 1, set `external-dns.kubernetes.io/controller: ignore` in the route's
+  `annotations`. Without it the record normally stays with the Ingress, which
+  acquired it first, but it can move at once when one load balancer publishes
+  an IP and the other a hostname.
+- At step 3, remove that annotation from the route and set two in
+  `ingress.annotations`: `external-dns.kubernetes.io/ingress-hostname-source:
+  annotation-only`, and `external-dns.kubernetes.io/hostname` with a
+  comma-separated list of the hosts whose record stays on the Ingress; omit it
+  when none does. A host missing from both sides can lose its record.
+- To roll back, reverse step 3. Wait for the record's TTL before step 4.
+
+Releases of external-dns before v0.22.0 use the prefix
+`external-dns.alpha.kubernetes.io`. See its
+[annotations](https://github.com/kubernetes-sigs/external-dns/blob/master/docs/annotations/annotations.md)
+and [FAQ](https://github.com/kubernetes-sigs/external-dns/blob/master/docs/faq.md).
 
 ## Protecting an HTTPRoute with Envoy Basic Auth
 

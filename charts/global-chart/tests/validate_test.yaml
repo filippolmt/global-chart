@@ -1487,7 +1487,7 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: should accept L4 routes alongside ingress (they are not an HTTP routing layer)
+  - it: should accept L4 routes alongside ingress
     set:
       workloads:
         api:
