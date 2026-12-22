@@ -431,14 +431,22 @@ controller that no longer serves it.
 - At step 1, set `external-dns.kubernetes.io/controller: ignore` in the route's
   `annotations`. Without it the record normally stays with the Ingress, which
   acquired it first, but it can move at once when one load balancer publishes
-  an IP and the other a hostname.
-- At step 3, remove that annotation from the route and set two in
-  `ingress.annotations`: `external-dns.kubernetes.io/ingress-hostname-source:
-  annotation-only`, and `external-dns.kubernetes.io/hostname` with a
-  comma-separated list of the hosts whose record stays on the Ingress; omit it
-  when none does. A host missing from both sides can lose its record.
-- To roll back, reverse step 3. Wait for the record's TTL before step 4.
+  an IP and the other a hostname. The annotation covers the whole route: to move
+  one hostname at a time, give each its own `httpRoutes` entry.
+- Step 3 takes two upgrades, with an external-dns sync between them. In a single
+  one, a sync that runs halfway can find the host on neither side and delete the
+  record.
+  1. Remove the annotation from the route. Both sides now declare the host.
+  2. Set two in `ingress.annotations`:
+     `external-dns.kubernetes.io/ingress-hostname-source: annotation-only`, and
+     `external-dns.kubernetes.io/hostname` with a comma-separated list of the
+     hosts whose record stays on the Ingress; omit it when none does. The list
+     is not read when external-dns runs with `--ignore-hostname-annotation`.
+- To roll back, undo the two upgrades in reverse order: the Ingress annotations
+  first, then `ignore` on the route. Wait for the record's TTL before step 4.
 
+This procedure comes from the documentation and source of external-dns and has
+not been tested against a running one: try it on a hostname that can fail.
 Releases of external-dns before v0.22.0 use the prefix
 `external-dns.alpha.kubernetes.io`. See its
 [annotations](https://github.com/kubernetes-sigs/external-dns/blob/master/docs/annotations/annotations.md)
@@ -763,7 +771,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `httproute-canary.yaml`          | HTTPRoute with weighted backends                                                          |
 | `httproute-filters.yaml`         | HTTPRoute rule filters                                                                    |
 | `httproutes.yaml`                | `httpRoutes` entries next to `httpRoute`, a redirect-only route                           |
-| `ingress-with-httproutes.yaml`   | An Ingress next to `httpRoute` and `httpRoutes`, one hostname shared                     |
+| `ingress-with-httproutes.yaml`   | An Ingress next to `httpRoute` and `httpRoutes`, one hostname shared                      |
 | `l4routes.yaml`                  | TCPRoute and UDPRoute to named extra ports and a Service, beside an HTTPRoute             |
 | `keda.yaml`                      | KEDA ScaledObject and TriggerAuthentication                                               |
 | `rbac.yaml`                      | RBAC with roles and service accounts                                                      |
