@@ -756,6 +756,13 @@ let through. Two kinds of name are stricter, and only some releases render them:
 - a Service name is a DNS-1035 label, so it also starts with a letter. The
   fullname heads the name of every enabled workload's Service, and of its extra
   Services save those with a fixed name (issue #381).
+A StatefulSet's headless Service, the only one left with service.enabled false,
+is held to the leading letter only where the name can never be created, since
+the values install elsewhere: from 1.34 the feature gate
+RelaxedServiceNameValidation accepts a leading digit, by default from 1.36. The
+version counts only when it is the cluster's: an offline render carries that of
+the Helm binary, and lacks apiregistration.k8s.io/v1, which every API server
+serves and Helm's built-in set does not have.
 The constraint therefore depends on what the release renders — see
 docs/adr/0009-the-fullname-constraint-follows-what-the-release-renders.md. A
 cronjob-only release with a dotted name renders valid names today and keeps
@@ -769,8 +776,12 @@ Called from validate.yaml. Emits nothing on success.
 {{- $fullname := include "global-chart.fullname" . -}}
 {{- $label := "" -}}
 {{- $service := "" -}}
+{{- $headless := "" -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
+    {{- if include "global-chart.isStatefulSet" $deploy -}}
+      {{- $headless = include "global-chart.deploymentValuesPath" $name -}}
+    {{- end -}}
     {{- $label = include "global-chart.deploymentValuesPath" $name -}}
     {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
       {{- if .generatedName -}}
@@ -788,6 +799,10 @@ Called from validate.yaml. Emits nothing on success.
 {{- end -}}
 {{- if and $service (regexMatch "^[0-9]" $fullname) -}}
   {{- fail (printf "The fullname %q starts with a digit, but %s renders a Service named after it, and a Service name is a DNS-1035 label, which starts with a letter. Set fullnameOverride to a name starting with a letter." $fullname $service) -}}
+{{- end -}}
+{{- $refuses := and (.Capabilities.APIVersions.Has "apiregistration.k8s.io/v1") (semverCompare "<1.34.0-0" .Capabilities.KubeVersion.Version) -}}
+{{- if and $headless $refuses (regexMatch "^[0-9]" $fullname) -}}
+  {{- fail (printf "The fullname %q starts with a digit, but %s renders a headless Service named after it, and Kubernetes %s takes only a DNS-1035 label as a Service name, which starts with a letter. Set fullnameOverride to a name starting with a letter." $fullname $headless .Capabilities.KubeVersion.Version) -}}
 {{- end -}}
 {{- end }}
 

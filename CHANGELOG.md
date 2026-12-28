@@ -55,6 +55,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Changed
 
+- **Breaking: a StatefulSet whose fullname starts with a digit fails the
+  install on Kubernetes below 1.34, with `service.enabled: false` too**
+  ([ADR 0009](docs/adr/0009-the-fullname-constraint-follows-what-the-release-renders.md)).
+  Its headless Service is named after the fullname, and those versions refuse
+  such a Service name. With the Service enabled the render already failed, on
+  every version, and still does. From 1.34, and in an offline render (`helm
+  template`), these values render as before. **Migration**: none for a release
+  that installs; such a Service was never created.
 - Under `--skip-schema-validation`, the message for `updateStrategy` on a
   Deployment names both kinds that take it: *a StatefulSet or DaemonSet field*
   (issue #215).
@@ -89,6 +97,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   `httpRoute` and STUN through an extra LoadBalancer Service, a fixed name and
   the external-traffic fields. `nullItemFields` paths take `*`, a step into
   every entry of a map.
+
+### Migration guide from 5.2.0
+
+- A StatefulSet with `service.enabled: false`, on Kubernetes below 1.34, now
+  fails the install when the release's fullname starts with a digit; the API
+  server already refused its headless Service, so no release that installs
+  changes. Set `fullnameOverride` to a name starting with a letter.
 
 ## [5.2.0] — 2026-12-22
 
