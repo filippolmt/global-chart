@@ -11,15 +11,13 @@
        aims at the normal Service (external-dns, a cloud load balancer), and on a
        headless one external-dns would publish the pod IPs under the same name. */ -}}
 {{- $primary := include "global-chart.servicePrimaryPort" (dict "service" $svc) | fromJson }}
-{{- $services := list }}
-{{- if eq (include "global-chart.serviceEnabled" $svc) "true" }}
-{{- $services = append $services (dict "name" (include "global-chart.deploymentFullname" $labelCtx) "headless" false) }}
-{{- end }}
+{{- $services := include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray }}
 {{- if include "global-chart.isStatefulSet" $deploy }}
-{{- $services = append $services (dict "name" (include "global-chart.headlessServiceName" $labelCtx) "headless" true) }}
+{{- $services = append $services (dict "name" (include "global-chart.headlessServiceName" $labelCtx) "headless" true "primary" true "portsKey" "extraPorts" "spec" $svc) }}
 {{- end }}
 {{- range $services }}
-{{- $headless := .headless }}
+{{- $headless := default false .headless }}
+{{- $spec := .spec }}
 ---
 apiVersion: v1
 kind: Service
@@ -28,7 +26,7 @@ metadata:
   namespace: {{ $root.Release.Namespace | quote }}
   labels:
     {{- include "global-chart.deploymentLabels" $labelCtx | nindent 4 }}
-  {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" (ternary (dict) $svc.annotations $headless))) }}
+  {{- with (include "global-chart.renderAnnotations" (dict "root" $root "own" (ternary (dict) $spec.annotations $headless))) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -37,14 +35,26 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   {{- else }}
-  type: {{ include "global-chart.serviceType" $svc }}
+  type: {{ include "global-chart.serviceType" $spec }}
+  {{- with $spec.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  {{- with $spec.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- with $spec.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- end }}
   ports:
+    {{- if .primary }}
     - port: {{ include "global-chart.printScalar" $primary.port }}
       targetPort: {{ ternary (quote $primary.targetPort) (include "global-chart.printScalar" $primary.targetPort) (kindIs "string" $primary.targetPort) }}
       protocol: {{ $primary.protocol }}
       name: {{ $primary.name | quote }}
-    {{- range (default (list) $svc.extraPorts) }}
+    {{- end }}
+    {{- range (default (list) (index $spec .portsKey)) }}
     - name: {{ .name | quote }}
       port: {{ include "global-chart.printScalar" .port }}
       targetPort: {{ ternary (quote .targetPort) (include "global-chart.printScalar" .targetPort) (kindIs "string" .targetPort) }}

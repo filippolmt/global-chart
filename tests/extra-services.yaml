@@ -1,0 +1,78 @@
+# HTTP through the Gateway API and STUN straight to the pod (issue #381), with
+# no Ingress: the primary Service stays ClusterIP behind the httpRoute, and an
+# extra LoadBalancer Service exposes the UDP port only.
+workloads:
+  relay:
+    image: example/relay:1.0.0
+    service:
+      port: 8080
+    extraServices:
+      stun:
+        type: LoadBalancer
+        annotations:
+          ignore-check.kube-linter.io/exposed-services: "the scenario exposes STUN on purpose"
+        # Local keeps the client's IP and port, which STUN reports back: with
+        # Cluster the pod sees a node's address and another port.
+        externalTrafficPolicy: Local
+        loadBalancerIP: 192.0.2.10
+        loadBalancerSourceRanges:
+          - 198.51.100.0/24
+          - 2001:db8::/32
+        ports:
+          - name: stun
+            port: 3478
+            targetPort: 3478
+            protocol: UDP
+
+  # A fixed name, for clients that accept only the host `database`; the primary
+  # Service is off, so the extra one is the only way in.
+  db:
+    kind: StatefulSet
+    image: mysql:8.4
+    replicaCount: 1
+    service:
+      enabled: false
+      port: 3306
+      portName: mysql
+    extraServices:
+      fixed:
+        name: database
+        ports:
+          - name: mysql
+            port: 3306
+            targetPort: mysql
+
+  # The external-traffic fields on a primary Service, and a NodePort extra one.
+  edge:
+    image: nginx:1.25
+    service:
+      type: LoadBalancer
+      annotations:
+        ignore-check.kube-linter.io/exposed-services: "the scenario exercises the external-traffic fields"
+      externalTrafficPolicy: Local
+      loadBalancerIP: 192.0.2.11
+      loadBalancerSourceRanges:
+        - 203.0.113.0/24
+    extraServices:
+      node:
+        type: NodePort
+        annotations:
+          ignore-check.kube-linter.io/exposed-services: "the scenario exercises nodePort"
+        externalTrafficPolicy: Cluster
+        ports:
+          - name: status
+            port: 8081
+            targetPort: 8081
+            nodePort: 30081
+            appProtocol: http
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: envoy-gateway-system
+  hostnames:
+    - relay.example.com
+  rules:
+    - backendRefs:
+        - workload: relay

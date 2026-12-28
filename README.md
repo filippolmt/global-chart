@@ -15,7 +15,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Image can be a string (`nginx:1.25`) or a map (`repository/tag/digest`), held by the schema to the reference grammar the kubelet parses; `tag` is a string, so quote a numeric-looking one (`"1.20"`). Probes, resources, autoscaling (HPA), scheduling constraints, extra containers/init containers, pod recreation bumps, and ConfigMap/Secret `envFrom` are all configurable. `command`/`args` override the image entrypoint per workload, so one image can back several workloads (web, worker, …); they are never inherited by the workload's hooks/cronJobs.
 - **Networking**
   First-class Service configuration (with per-service annotations) plus optional Ingress with TLS, class annotations, and routes to specific workloads. DNS options and host aliases can be defined per workload.
-  HTTP reaches the workloads through an Ingress, Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), or both (see [Moving from an Ingress to the Gateway API](#moving-from-an-ingress-to-the-gateway-api)). Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside them (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`.
+  HTTP reaches the workloads through an Ingress, Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), or both (see [Moving from an Ingress to the Gateway API](#moving-from-an-ingress-to-the-gateway-api)). Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside them (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`. One port that must be exposed apart from the others, such as STUN on a LoadBalancer, gets a Service of its own through `extraServices` (see [Exposing one port outside the Gateway](#exposing-one-port-outside-the-gateway)).
   Envoy Gateway users can opt into [per-HTTPRoute Basic Auth](#protecting-an-httproute-with-envoy-basic-auth); stable credentials require the Argo CD configuration below. Or into [per-HTTPRoute JWT authentication](#protecting-an-httproute-with-envoy-jwt-authentication), such as the token an identity-aware proxy injects.
   A workload's `networkPolicy` selects its own pods; `networkPolicies` renders one NetworkPolicy per entry on the pods its `podSelector` picks, such as a default deny of the namespace (see [NetworkPolicies beyond one workload](#networkpolicies-beyond-one-workload)).
 - **Configuration distribution**
@@ -734,6 +734,40 @@ Before denying traffic by default:
 The cluster's network plugin enforces the policies: without one that supports
 NetworkPolicy, they are stored and do nothing.
 
+## Exposing one port outside the Gateway
+
+`workloads.<name>.extraServices` is a map of *extra Services* over the
+workload's pods, each with its own `type`, `annotations` and `ports`. It is for
+a port that must be exposed differently from the rest. STUN answers with the
+address it sees, and a controller that proxies UDP (Envoy Gateway does) shows it
+the Gateway's; with a controller that keeps the client's IP and port,
+`udpRoutes` is enough.
+
+```yaml
+workloads:
+  relay:
+    service:
+      port: 8080            # HTTP, ClusterIP, behind an httpRoute
+    extraServices:
+      stun:                 # Service <workload fullname>-stun
+        type: LoadBalancer
+        externalTrafficPolicy: Local   # Cluster would hide the client's IP and port
+        loadBalancerSourceRanges: [198.51.100.0/24]
+        ports:
+          - name: stun
+            port: 3478
+            targetPort: 3478
+            protocol: UDP
+```
+
+It renders with `service.enabled: false` too, and an Ingress or a route cannot
+name it as a backend. `name` replaces the generated name verbatim, for a client
+that needs an exact host. A numeric `targetPort` is declared on the container.
+`externalTrafficPolicy` (NodePort or LoadBalancer), `loadBalancerIP` and
+`loadBalancerSourceRanges` (LoadBalancer) work on `service` as well, and fail
+the render on any other type. Kubernetes deprecated `loadBalancerIP` in 1.24:
+some providers want an annotation instead.
+
 ## Local development
 
 ```bash
@@ -839,6 +873,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `service-extra-ports.yaml`       | Service with extraPorts, and the container ports derived from them                        |
 | `common-annotations.yaml`        | `global.commonAnnotations` colliding with per-resource ones — catches a duplicate YAML key                |
 | `statefulset.yaml`               | StatefulSets with claim templates, headless Service, HPA and KEDA targets, a sidecar-mounted claim |
+| `extra-services.yaml`            | HTTP by `httpRoute` and STUN by an extra LoadBalancer Service; a fixed name; a NodePort   |
 | `raw-workload.yaml`              | Workload with raw image string                                                            |
 | `name-collision.yaml`            | Name collision detection test                                                             |
 | `bad-values/schema/*.yaml`       | Values the schema alone must reject: they render under `--skip-schema-validation`        |

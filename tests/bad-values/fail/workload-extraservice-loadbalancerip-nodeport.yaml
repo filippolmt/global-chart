@@ -1,0 +1,12 @@
+# loadBalancerIP on a NodePort Service: the API server accepts it and nothing
+# reads it, so the chart refuses it (issue #381).
+# Expected fail substring: "workloads.relay.extraServices.stun.loadBalancerIP: set on a NodePort Service, where it has no effect: only a LoadBalancer Service takes loadBalancerIP"
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        type: NodePort
+        loadBalancerIP: 192.0.2.10
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
