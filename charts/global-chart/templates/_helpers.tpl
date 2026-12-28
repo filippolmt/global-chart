@@ -463,6 +463,16 @@ Usage: {{ include "global-chart.gatewayRouteName" (dict "root" . "key" $key) }}
 {{- end -}}
 
 {{/*
+Name of a networkPolicies entry's NetworkPolicy (issue #382): {fullname}-{key},
+truncated at 63. A key equal to a workload's gives the name of that workload's
+own NetworkPolicy: validateNameCollisions checks it.
+Usage: {{ include "global-chart.networkPolicyName" (dict "root" . "key" $key) }}
+*/}}
+{{- define "global-chart.networkPolicyName" -}}
+{{- include "global-chart.truncName" (list (printf "%s-%s" (include "global-chart.fullname" .root) .key) 63) -}}
+{{- end -}}
+
+{{/*
 Name of an HTTPRoute's generated Basic Auth Secret: <route name>-basic-auth,
 not truncated. A Secret name is a DNS subdomain and a route name stops at 63,
 so it fits; a cut would only manufacture collisions between long route names.

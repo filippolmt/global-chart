@@ -136,6 +136,21 @@ source. See *Environment source* in `GLOSSARY.md`.
 both. Either one owns the count, and the workload renders no `spec.replicas`.
 Without an autoscaler, `replicaCount` defaults to 2.
 
+**A policy on more than one workload is a `networkPolicies` entry.**
+`workloads.<name>.networkPolicy` selects that workload's pods alone. A default
+deny, or a policy on several workloads or on job pods, is an entry of the root
+map `networkPolicies`, with `podSelector` and `policyTypes` both required and no
+`enabled` flag. `podSelector: {}` also selects the pods of the namespace the
+release does not own. `policyTypes` lists every direction that has rules, or the
+render fails; a direction listed with no rules is denied. Three things break
+under a default deny:
+
+- a `pre-upgrade` hook runs under the policies of the previous release, so with
+  egress denied it needs an allow rule released before it. A `pre-install` hook
+  runs before the release's policies exist;
+- the `helm test` connection pod, when ingress is denied and no policy allows it;
+- DNS, when egress is denied: allow port 53, UDP and TCP.
+
 **No free-form manifest field.** There is no `extraObjects`, `rawResources`
 or similar, and none will be added ([ADR 0019](../adr/0019-the-chart-renders-only-what-it-can-validate.md)).
 An object the chart cannot render belongs in another chart or in the

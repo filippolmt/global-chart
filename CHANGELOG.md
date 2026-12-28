@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- **`networkPolicies`** (issue #382): a root map that renders one NetworkPolicy
+  per entry, named `<fullname>-<key>`, on the pods its own `podSelector` picks:
+  a default deny of the namespace, several workloads, the pods of hooks and
+  cronjobs. An entry takes `annotations`, `podSelector`, `policyTypes`,
+  `ingress` and `egress`. `podSelector` and `policyTypes` are required; a null
+  entry renders nothing. The render fails on rules of a direction
+  `policyTypes` does not list, on an `endPort` the API server refuses, and on a
+  key whose name is that of a workload's rendered NetworkPolicy.
+  `workloads.<name>.networkPolicy` does not change. What a default deny does to
+  hooks and to `helm test`: README, *NetworkPolicies beyond one workload*.
+
 ### Fixed
 
 - **The Jobs and pods of every CronJob carry the chart's labels and
@@ -20,6 +33,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   your common labels starts to include these pods: check the ones you wrote
   outside the chart, and the selectors in `networkPolicy` rules, before
   upgrading.
+
+### Tests
+
+- New scenario `tests/networkpolicies.yaml` (issue #382): a default deny of the
+  namespace, beside a workload's own allow rule.
+- `make lint-release` no longer asks a Breaking entry for a template `fail`
+  whose message leads with a top-level values key the last release's schema
+  rejects: no values that rendered there can reach it (issue #382).
 
 ## [5.2.0] — 2026-12-22
 

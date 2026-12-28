@@ -1,0 +1,6 @@
+# policyTypes as a string: the template looks a direction up in it.
+# Expected fail substring: "networkPolicies.api.policyTypes: a string, where the chart reads a list"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: Ingress

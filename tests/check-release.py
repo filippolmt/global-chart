@@ -16,7 +16,12 @@ need a `- **Breaking: …**` entry there, and a Breaking entry needs its
 `### Migration guide from <last release>` (CLAUDE.md, *Releases*). The fail
 calls are read with lint-templates.py's patterns, comments left out, and the
 FAIL lists the messages that are not at the tag. Right after a release PR
-merges, the tag lands when CI's release job finishes.
+merges, the tag lands when CI's release job finishes. A fail whose message
+leads with a top-level values key the release's values.schema.json does not
+declare (`networkPolicies.%s…`) is not Breaking and not counted: the root of
+the schema is closed, so no values that rendered there can reach it (issue
+#382). A new key further down leads with a path the check cannot read, and
+stays counted.
 shortcut: the trigger is the net count, and any Breaking entry satisfies it, so
 a change that adds one fail and drops another passes, as does a new fail beside
 an unrelated Breaking entry; tie each new message to an entry if a Breaking
@@ -59,6 +64,7 @@ Usage: check-release.py <CHANGELOG.md> <Chart.yaml> <base ref>
 import collections
 import datetime
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -142,7 +148,13 @@ def fail_calls(texts):
     return out
 
 
-def breaking_problems(changelog, fails_at_release, fails_now):
+def reaches_released_values(message, new_keys):
+    """False for a fail that leads with a top-level key the last release rejected."""
+    return re.split(r"[.\[:]", message, maxsplit=1)[0] not in new_keys
+
+
+def breaking_problems(changelog, fails_at_release, fails_now, new_keys=frozenset()):
+    fails_now = [m for m in fails_now if reaches_released_values(m, new_keys)]
     secs = sections(changelog)
     if secs[0][0] != "Unreleased" or len(secs) < 2:
         return []
@@ -199,8 +211,8 @@ def unlogged_change(changelog_file, base):
     return unlogged_problems(changed, run("show", f"{merge_base}:{changelog_file.name}"), changelog_file.read_text())
 
 
-def release_templates(chart_file, version):
-    """The template texts at the release tag of version, read through git."""
+def release_files(chart_file, version):
+    """(the template texts, values.schema.json's text) at the release tag of version, read through git."""
     name = CHART_NAME.search(chart_file.read_text())
     if not name:
         raise Failure("Chart.yaml: no `name:` line")
@@ -212,8 +224,15 @@ def release_templates(chart_file, version):
                else f"{templates} must be in a git clone")
         return f"git: cannot read the templates at {tag}, the last release ({err}): {fix}"
     # run inside templates/: ls-tree lists paths relative to it, and <tag>:./<path> reads them
-    return [git(templates, "show", f"{tag}:./{p}", hint=hint)
-            for p in git(templates, "ls-tree", "-r", "--name-only", tag, ".", hint=hint).splitlines()]
+    return ([git(templates, "show", f"{tag}:./{p}", hint=hint)
+             for p in git(templates, "ls-tree", "-r", "--name-only", tag, ".", hint=hint).splitlines()],
+            git(templates, "show", f"{tag}:./../values.schema.json", hint=hint))
+
+
+def root_keys(schema):
+    """The top-level values keys a values.schema.json text declares; none unless its root is closed."""
+    schema = json.loads(schema)
+    return set(schema["properties"]) if schema.get("additionalProperties") is False else set()
 
 
 def unmarked_breaking(changelog, chart_file):
@@ -222,7 +241,11 @@ def unmarked_breaking(changelog, chart_file):
     if secs[0][0] != "Unreleased" or len(secs) < 2:
         return []
     now = [p.read_text() for p in sorted((chart_file.parent / "templates").rglob("*")) if p.is_file()]
-    return breaking_problems(changelog, fail_calls(release_templates(chart_file, secs[1][0])), fail_calls(now))
+    templates, schema = release_files(chart_file, secs[1][0])
+    released = root_keys(schema)
+    # an open root at the release rendered any key, so none is new
+    new_keys = root_keys(chart_file.with_name("values.schema.json").read_text()) - released if released else set()
+    return breaking_problems(changelog, fail_calls(templates), fail_calls(now), new_keys)
 
 
 BC_BREAK = re.compile(r"^# BC break: (\S+)$", re.M)
@@ -310,13 +333,19 @@ def self_test():
     found = breaking_problems(log(unreleased, r120), ["a"], ["a", "b: new"])
     assert found and '"b: new"' in found[0], f"a new fail with no Breaking entry, named: {found}"
     assert breaking_problems(breaking, ["a"], ["a", "b"]) == []
+    assert breaking_problems(log(unreleased, r120), ["a"], ["a", "news.%s.b: c", "news: d"], {"news"}) == [], \
+        "a fail only a new top-level key reaches"
+    for m in ("%s.b: c", "newsletter.b: c", "old.news: c"):
+        assert breaking_problems(log(unreleased, r120), ["a"], ["a", m], {"news"}), f"not under the new key: {m}"
+    assert root_keys('{"additionalProperties": false, "properties": {"a": {}}}') == {"a"}
+    assert root_keys('{"properties": {"a": {}}}') == set(), "an open root"
     assert breaking_problems(breaking.replace("from 1.2.0", "from 1.1.0"), [], []), "a guide from another release"
     assert breaking_problems(log(r120, r110), [], ["b"]) == [], "a release PR is not checked"
     assert fail_calls(['{{- fail "a: b" }}{{/* fail "c" */}}', '{{ fail (printf "%s: d" $x) }} {{ fail $m }}']) == \
         ["a: b", "%s: d", "$m"]
     assert unmarked_breaking(log(r120, r110), pathlib.Path("no-such-chart/Chart.yaml")) == [], "a release PR reads no tag"
     try:
-        release_templates(pathlib.Path(__file__).resolve().parents[1] / "charts/global-chart/Chart.yaml", "0.0.0")
+        release_files(pathlib.Path(__file__).resolve().parents[1] / "charts/global-chart/Chart.yaml", "0.0.0")
         raise AssertionError("read the templates at a tag that does not exist")
     except Failure as e:
         assert "global-chart-0.0.0" in str(e) and "fetch the tags" in str(e), e

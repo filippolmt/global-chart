@@ -1,0 +1,6 @@
+# A null policyTypes is a missing one (issue #382).
+# Expected fail substring: "networkPolicies.api.policyTypes: empty"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: null

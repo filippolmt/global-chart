@@ -38,6 +38,17 @@
       "propertyNames": { "$ref": "#/$defs/dns1123Label", "maxLength": 63 },
       "additionalProperties": { "$ref": "#/$defs/l4Route" }
     },
+    "networkPolicies": {
+      "description": "NetworkPolicies keyed by name, each rendered as <fullname>-<key>, for pods a workload's own networkPolicy does not select: a default deny of the namespace, several workloads, the pods of hooks and cronjobs. An entry present is a policy rendered, a null one renders nothing: an environment file drops an entry of a shared one that way.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/dns1123Label", "maxLength": 63 },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "null" },
+          { "$ref": "#/$defs/releaseNetworkPolicy" }
+        ]
+      }
+    },
     "cronJobs": {
       "description": "Root-scope CronJobs keyed by name. They inherit nothing from a workload: set image, or fromWorkload to run a workload's image. A cronjob under workloads.<name>.cronJobs inherits from its workload instead.",
       "type": "object",
@@ -604,27 +615,60 @@
         "ingress": {
           "description": "Ingress rules, rendered verbatim as spec.ingress. Setting it adds Ingress to the policyTypes the chart derives.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "from": { "description": "Sources the rule allows; empty or unset, every source.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPeer" } },
-              "ports": { "description": "Ports of the workload's pods the rule allows; empty or unset, every port.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPort" } }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/networkPolicyIngressRule" }
         },
         "egress": {
           "description": "Egress rules, rendered verbatim as spec.egress. Setting it adds Egress to the policyTypes the chart derives.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "to": { "description": "Destinations the rule allows; empty or unset, every destination.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPeer" } },
-              "ports": { "description": "Destination ports the rule allows; empty or unset, every port.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPort" } }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/networkPolicyEgressRule" }
         }
+      },
+      "additionalProperties": false
+    },
+    "releaseNetworkPolicy": {
+      "description": "A NetworkPolicy whose podSelector the values choose, named <fullname>-<key>. An entry present is a policy rendered. Closed in full: a small, fixed shape (ADR 0017).",
+      "type": "object",
+      "required": ["podSelector", "policyTypes"],
+      "properties": {
+        "annotations": {
+          "description": "Annotations of the NetworkPolicy, merged with global.commonAnnotations, this one winning.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "podSelector": { "description": "The pods the policy applies to, rendered verbatim as spec.podSelector. Required: {} selects every pod of the namespace, those the release does not own included.", "$ref": "#/$defs/labelSelector" },
+        "policyTypes": {
+          "description": "The directions the policy restricts, rendered as spec.policyTypes. Required, never derived from the rules: a direction listed with no rules is denied, and the render fails on rules of a direction not listed, which Kubernetes would ignore. At most two items, as the API server requires.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "type": "string", "enum": ["Ingress", "Egress"] }
+        },
+        "ingress": {
+          "description": "Ingress rules, rendered verbatim as spec.ingress. Needs Ingress in policyTypes.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/networkPolicyIngressRule" }
+        },
+        "egress": {
+          "description": "Egress rules, rendered verbatim as spec.egress. Needs Egress in policyTypes.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/networkPolicyEgressRule" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "networkPolicyIngressRule": {
+      "type": "object",
+      "properties": {
+        "from": { "description": "Sources the rule allows; empty or unset, every source.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPeer" } },
+        "ports": { "description": "Ports of the selected pods the rule allows; empty or unset, every port.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPort" } }
+      },
+      "additionalProperties": false
+    },
+    "networkPolicyEgressRule": {
+      "type": "object",
+      "properties": {
+        "to": { "description": "Destinations the rule allows; empty or unset, every destination.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPeer" } },
+        "ports": { "description": "Destination ports the rule allows; empty or unset, every port.", "type": "array", "items": { "$ref": "#/$defs/networkPolicyPort" } }
       },
       "additionalProperties": false
     },

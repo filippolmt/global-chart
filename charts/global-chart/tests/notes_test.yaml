@@ -195,3 +195,18 @@ tests:
           pattern: "Workloads created:\\n  - db"
       - matchRegexRaw:
           pattern: "Services:\\n  - db"
+
+  - it: should list the networkPolicies entries beside the workloads' own policies (issue #382)
+    set:
+      workloads:
+        web:
+          image: nginx:1.25
+          networkPolicy: { enabled: true, policyTypes: [Ingress] }
+      networkPolicies:
+        default-deny: { podSelector: {}, policyTypes: [Ingress] }
+        dropped: null
+    asserts:
+      - matchRegexRaw:
+          pattern: "NetworkPolicies:\\n  - web\\n  - networkPolicies\\.default-deny\\n"
+      - notMatchRegexRaw:
+          pattern: "dropped"
