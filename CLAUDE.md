@@ -15,8 +15,10 @@ Releases: chart-releaser publishes on every push to `main` whose `Chart.yaml`
 `version` is not yet released (`skip_existing`). Every PR but a dependency bump
 or a release leaves the version as is and adds its CHANGELOG entry under
 `## [Unreleased]`, a test-only change included; a Breaking entry
-(a new template `fail` is one) also adds its bullet to the *Migration guide
-from <previous release>* there, and `make lint-release` checks all three.
+(a new template `fail` is one, unless no values the last release accepted
+reach it and the comment directly before it says why: `not Breaking:
+<reason>`) also adds its bullet to the *Migration guide from <previous
+release>* there, and `make lint-release` checks all three.
 A Breaking entry, and a fixture's "it used to …" comment, state what the
 last release did, not main: `make render VALUES=<fixture>
 BASE=global-chart-<version> SKIP_SCHEMA=1`.
