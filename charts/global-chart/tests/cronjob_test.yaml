@@ -501,6 +501,11 @@ tests:
           image: myapp:v1
           cronJobs:
             task: { schedule: "0 * * * *", command: ["./task.sh"] }
+        agent:
+          kind: DaemonSet
+          image: myapp:v1
+          cronJobs:
+            task: { schedule: "0 * * * *", command: ["./task.sh"] }
     asserts:
       - isSubset:
           path: spec.jobTemplate.metadata.labels
@@ -602,6 +607,56 @@ tests:
         documentSelector:
           path: metadata.name
           value: RELEASE-NAME-global-chart-db-task
+      - isSubset:
+          path: spec.jobTemplate.metadata.labels
+          content:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/component: agent-cron
+            team: platform
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - matchRegex:
+          path: spec.jobTemplate.metadata.labels["helm.sh/chart"]
+          pattern: ^global-chart-\d
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - notExists:
+          path: spec.jobTemplate.metadata.labels["app.kubernetes.io/name"]
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - notExists:
+          path: spec.jobTemplate.metadata.labels["app.kubernetes.io/instance"]
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - isSubset:
+          path: spec.jobTemplate.spec.template.metadata.labels
+          content:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/component: agent-cron
+            team: platform
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.metadata.labels["helm.sh/chart"]
+          pattern: ^global-chart-\d
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - notExists:
+          path: spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/name"]
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
+      - notExists:
+          path: spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/instance"]
+        documentSelector:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-agent-task
 
   # A workload keyed `cron` or `app-cron` selects name, instance and that component.
   - it: should drop the name and instance labels global.commonLabels sets from the Jobs and pods of a cronjob

@@ -2103,6 +2103,64 @@ tests:
             - { name: stun, containerPort: 3478, protocol: UDP }
             - { name: turn, containerPort: 3478, protocol: TCP }
 
+  - it: should declare the numeric targetPorts of extraServices, deduplicated by name and by number and protocol, on a StatefulSet
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          service:
+            port: 8080
+            extraPorts:
+              - { name: metrics, port: 9090, targetPort: 9090 }
+          extraServices:
+            admin:
+              ports:
+                - { name: metrics, port: 1, targetPort: 9999 }
+                - { name: web, port: 2, targetPort: 8080 }
+                - { name: alias, port: 3, targetPort: metrics }
+            stun:
+              ports:
+                - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
+                - { name: turn, port: 3478, targetPort: 3478 }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - { name: http, containerPort: 8080, protocol: TCP }
+            - { name: metrics, containerPort: 9090, protocol: TCP }
+            - { name: stun, containerPort: 3478, protocol: UDP }
+            - { name: turn, containerPort: 3478, protocol: TCP }
+
+  - it: should declare the numeric targetPorts of extraServices, deduplicated by name and by number and protocol, on a DaemonSet
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          service:
+            port: 8080
+            extraPorts:
+              - { name: metrics, port: 9090, targetPort: 9090 }
+          extraServices:
+            admin:
+              ports:
+                - { name: metrics, port: 1, targetPort: 9999 }
+                - { name: web, port: 2, targetPort: 8080 }
+                - { name: alias, port: 3, targetPort: metrics }
+            stun:
+              ports:
+                - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
+                - { name: turn, port: 3478, targetPort: 3478 }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - { name: http, containerPort: 8080, protocol: TCP }
+            - { name: metrics, containerPort: 9090, protocol: TCP }
+            - { name: stun, containerPort: 3478, protocol: UDP }
+            - { name: turn, containerPort: 3478, protocol: TCP }
+
   - it: should declare an extra Service's port with service.enabled false on a Deployment
     set:
       workloads:
@@ -2123,6 +2181,21 @@ tests:
       workloads:
         relay:
           kind: StatefulSet
+          image: nginx:1.25
+          service: { enabled: false }
+          extraServices:
+            stun:
+              ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content: { name: stun, containerPort: 3478, protocol: UDP }
+
+  - it: should declare an extra Service's port with service.enabled false on a DaemonSet
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
           image: nginx:1.25
           service: { enabled: false }
           extraServices:

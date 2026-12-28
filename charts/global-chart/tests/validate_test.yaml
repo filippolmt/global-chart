@@ -1640,6 +1640,34 @@ tests:
       - failedTemplate:
           errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.targetPort: names the port 'turn', which no container port declares \\(declared: http\\)"
 
+  - it: should fail when an extra Service's targetPort names a port nothing declares, on a StatefulSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: turn }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.targetPort: names the port 'turn', which no container port declares \\(declared: http\\)"
+
+  - it: should fail when an extra Service's targetPort names a port nothing declares, on a DaemonSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: turn }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.targetPort: names the port 'turn', which no container port declares \\(declared: http\\)"
+
   - it: should fail on that targetPort with service.enabled false too, on a StatefulSet
     release:
       name: rel
@@ -1648,6 +1676,21 @@ tests:
         relay:
           image: nginx:1.25
           kind: StatefulSet
+          service: { enabled: false }
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: turn }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.targetPort: names the port 'turn'"
+
+  - it: should fail on that targetPort with service.enabled false too, on a DaemonSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          image: nginx:1.25
+          kind: DaemonSet
           service: { enabled: false }
           extraServices:
             stun: { ports: [{ name: stun, port: 3478, targetPort: turn }] }
@@ -1682,12 +1725,68 @@ tests:
       - failedTemplate:
           errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[1\\]\\.name: 'stun' repeats the port name of ports\\[0\\]"
 
+  - it: should fail when two ports of an extra Service share a name, on a StatefulSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }, { name: stun, port: 3479, targetPort: 3479 }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[1\\]\\.name: 'stun' repeats the port name of ports\\[0\\]"
+
+  - it: should fail when two ports of an extra Service share a name, on a DaemonSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }, { name: stun, port: 3479, targetPort: 3479 }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[1\\]\\.name: 'stun' repeats the port name of ports\\[0\\]"
+
   - it: should fail when two ports of an extra Service share a port and protocol
     release:
       name: rel
     set:
       workloads:
         relay:
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }, { name: alt, port: 3478, targetPort: 3479, protocol: UDP }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[1\\]\\.port: 3478/UDP repeats the port and protocol of ports\\[0\\]"
+
+  - it: should fail when two ports of an extra Service share a port and protocol, on a StatefulSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }, { name: alt, port: 3478, targetPort: 3479, protocol: UDP }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[1\\]\\.port: 3478/UDP repeats the port and protocol of ports\\[0\\]"
+
+  - it: should fail when two ports of an extra Service share a port and protocol, on a DaemonSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
           image: nginx:1.25
           extraServices:
             stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }, { name: alt, port: 3478, targetPort: 3479, protocol: UDP }] }
@@ -1713,6 +1812,34 @@ tests:
     set:
       workloads:
         relay:
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, nodePort: 30478 }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.nodePort: set on a ClusterIP Service, which the API server rejects: only a NodePort or LoadBalancer Service takes a nodePort\\. Drop nodePort, or set extraServices\\.stun\\.type\\.$"
+
+  - it: should fail when nodePort sits on a ClusterIP extra Service, on a StatefulSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, nodePort: 30478 }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.nodePort: set on a ClusterIP Service, which the API server rejects: only a NodePort or LoadBalancer Service takes a nodePort\\. Drop nodePort, or set extraServices\\.stun\\.type\\.$"
+
+  - it: should fail when nodePort sits on a ClusterIP extra Service, on a DaemonSet
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
           image: nginx:1.25
           extraServices:
             stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, nodePort: 30478 }] }
