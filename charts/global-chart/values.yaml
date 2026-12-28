@@ -268,7 +268,8 @@ workloads: {}
   #   networkPolicy:
   #     # -- Enable NetworkPolicy for this workload
   #     enabled: false
-  #     # -- Policy types to enforce (Ingress, Egress, or both)
+  #     # -- Policy types to enforce (Ingress, Egress, or both). Unset, derived
+  #     # from the rules; set, it lists every direction that has rules
   #     policyTypes:
   #       - Ingress
   #     # -- Ingress rules (from which sources traffic is allowed)

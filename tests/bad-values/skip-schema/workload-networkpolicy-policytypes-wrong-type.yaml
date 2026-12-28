@@ -1,0 +1,9 @@
+# policyTypes as a string: the template looks a direction up in it (issue #385).
+# Expected fail substring: "workloads.web.networkPolicy.policyTypes: a string, where the chart reads a list"
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:
+      enabled: true
+      policyTypes: Ingress
+      egress: [{}]

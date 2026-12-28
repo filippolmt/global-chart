@@ -1,0 +1,11 @@
+# Egress rules with two errors: a direction policyTypes leaves out (issue #385)
+# and an endPort below its port (issue #271). The direction is reported first:
+# whether the rules stay at all comes before what is wrong inside them.
+# Expected fail substring: "workloads.web.networkPolicy.egress: set, but policyTypes does not list Egress"
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:
+      enabled: true
+      policyTypes: [Ingress]
+      egress: [{ ports: [{ port: 9000, endPort: 8999 }] }]

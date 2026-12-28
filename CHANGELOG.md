@@ -5,6 +5,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking (BC break): `workloads.<name>.networkPolicy` rules of a direction a
+  set `policyTypes` does not list fail the render** (issue #385), naming
+  `workloads.<name>.networkPolicy.ingress` or `.egress`. With `policyTypes:
+  [Ingress]` and `egress` rules, 5.3.0 rendered both: Kubernetes ignores such
+  rules, so values that read as an egress allowlist left all egress open. An
+  unset or empty `policyTypes` is still derived from the rules, a listed
+  direction without rules is still denied, and `egress: []` holds no rule.
+  `networkPolicies` failed on this already; its message now says what each
+  remedy does to the traffic. Under `--skip-schema-validation`, a `policyTypes`,
+  `ingress` or `egress` that is not a list fails too, naming its path, even with
+  `enabled: false`: the schema rejects it there as well.
+  **Migration**: drop the rules, or list the direction; the two do not have the
+  same effect, see *Migration guide from 5.3.0*.
+
+### Migration guide from 5.3.0
+
+- `workloads.<name>.networkPolicy` with a `policyTypes` that leaves out a
+  direction that has rules (issue #385). Dropping those rules changes nothing:
+  Kubernetes ignores them today, and that traffic stays open. Adding the
+  direction to `policyTypes` starts to enforce them, and can block traffic that
+  is open today: for egress, first allow DNS (port 53, UDP and TCP) and every
+  destination the pods reach. Do not drop `policyTypes` instead: a direction it
+  lists with no rules is no longer denied.
+
 ## [5.3.0] — 2026-12-28
 
 ### Added

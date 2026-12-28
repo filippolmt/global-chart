@@ -1,0 +1,10 @@
+# Ingress rules with a policyTypes that leaves Ingress out (issue #385).
+# Expected fail substring: "workloads.web.networkPolicy.ingress: set, but policyTypes does not list Ingress"
+# BC break: 5.3.0
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:
+      enabled: true
+      policyTypes: [Egress]
+      ingress: [{}]

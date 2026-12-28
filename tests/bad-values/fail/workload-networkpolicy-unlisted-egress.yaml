@@ -1,0 +1,11 @@
+# Egress rules with a policyTypes that leaves Egress out (issue #385): the API
+# server accepts the policy and ignores them, so all egress stays open.
+# Expected fail substring: "workloads.web.networkPolicy.egress: set, but policyTypes does not list Egress"
+# BC break: 5.3.0
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:
+      enabled: true
+      policyTypes: [Ingress]
+      egress: [{ ports: [{ port: 443 }] }]

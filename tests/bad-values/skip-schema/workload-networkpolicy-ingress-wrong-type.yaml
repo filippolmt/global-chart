@@ -1,0 +1,10 @@
+# ingress as an empty map: read as no rules, it rendered a policy that denies
+# all ingress in silence (issue #385).
+# Expected fail substring: "workloads.web.networkPolicy.ingress: a map, where the chart reads a list"
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:
+      enabled: true
+      policyTypes: [Ingress]
+      ingress: {}

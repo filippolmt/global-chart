@@ -663,17 +663,17 @@
       "properties": {
         "enabled": { "description": "Render the NetworkPolicy; false when unset. true with none of policyTypes, ingress or egress set fails the render.", "type": "boolean" },
         "policyTypes": {
-          "description": "Rendered verbatim as spec.policyTypes: Ingress, Egress or both. Unset, derived from the ingress and egress set. Listing a type with no rules for it denies all of that traffic.",
+          "description": "Rendered verbatim as spec.policyTypes: Ingress, Egress or both. Unset, derived from the ingress and egress set. Listing a type with no rules for it denies all of that traffic. Set, it lists every direction that has rules: the render fails on rules of a direction not listed, which Kubernetes would ignore.",
           "type": "array",
           "items": { "type": "string" }
         },
         "ingress": {
-          "description": "Ingress rules, rendered verbatim as spec.ingress. Setting it adds Ingress to the policyTypes the chart derives.",
+          "description": "Ingress rules, rendered verbatim as spec.ingress. Setting it adds Ingress to the policyTypes the chart derives; a policyTypes you set must list it.",
           "type": "array",
           "items": { "$ref": "#/$defs/networkPolicyIngressRule" }
         },
         "egress": {
-          "description": "Egress rules, rendered verbatim as spec.egress. Setting it adds Egress to the policyTypes the chart derives.",
+          "description": "Egress rules, rendered verbatim as spec.egress. Setting it adds Egress to the policyTypes the chart derives; a policyTypes you set must list it.",
           "type": "array",
           "items": { "$ref": "#/$defs/networkPolicyEgressRule" }
         }

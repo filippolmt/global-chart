@@ -755,8 +755,9 @@ workloads:
 
 An entry present is a policy rendered: there is no `enabled` flag, and a null
 entry renders nothing. `podSelector` and `policyTypes` are required, and
-`policyTypes` is never derived from the rules. The render fails on rules of a
-direction `policyTypes` does not list, which Kubernetes would ignore, and on a
+`policyTypes` is never derived from the rules, as a workload's is when unset. The
+render fails on rules of a direction a set `policyTypes` does not list, on a
+workload's `networkPolicy` too: Kubernetes would ignore them. It also fails on a
 key equal to a workload whose own NetworkPolicy renders: both would have one
 name.
 
