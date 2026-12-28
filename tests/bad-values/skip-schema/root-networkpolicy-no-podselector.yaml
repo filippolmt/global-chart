@@ -1,0 +1,6 @@
+# A networkPolicies entry without podSelector (issue #382). The API server
+# reads a missing one as {}: every pod of the namespace.
+# Expected fail substring: "networkPolicies.api.podSelector: missing"
+networkPolicies:
+  api:
+    policyTypes: [Ingress]

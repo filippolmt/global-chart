@@ -1,0 +1,9 @@
+# covers: releaseNetworkPolicy
+# An unknown key in a networkPolicies entry (typo of ingress): dropped, the
+# policy denies what the rules meant to allow.
+# API accepts: dropped: no template reads the unknown key, so the manifest never carries it
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: [Ingress]
+    ingres: [{}]

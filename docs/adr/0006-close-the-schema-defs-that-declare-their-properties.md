@@ -131,7 +131,7 @@ in `validate-bad-values` rather than at the next person's typo.
 nested inside one — on a property, on `items`, 26 of them, plus the schema root
 — could stop working with nothing failing. It now walks every schema node, and
 the marker is the node's literal JSON pointer relative to `$defs`
-(`service/properties/extraPorts/items`), `#` for the root; a top-level
+(`networkPolicy/properties/ingress/items`), `#` for the root; a top-level
 definition keeps its bare name. The two closed `oneOf` branches moved into
 `$defs` of their own (`imageMap`, `imagePullSecretMap`), so no marker hangs on
 the order of a `oneOf`. A closed node under `if` or `not` fails the check

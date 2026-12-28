@@ -842,15 +842,16 @@ version: {{ include "global-chart.printScalar" (dict "value" $remote.version "er
 {{- end }}
 
 {{/*
-Container ports for a workload's pod spec, derived from its Service definition.
-Single source of truth for the pod side of the Service: workload.yaml renders
+Container ports for a workload's pod spec, derived from its Services: `service`,
+then each extraServices entry in key order (issue #381).
+Single source of truth for the pod side of the Services: workload.yaml renders
 this list, and validateServiceTargetPorts checks named targetPorts against it,
 so the two can never drift — that drift is what made service.targetPort unusable
 (issue #82).
 
 The Service's targetPort decides the pod's port: a number IS the port, a name has
-to resolve to one of these entries. Every numeric targetPort under extraPorts is
-therefore declared here as well, named after its Service port, so that a named
+to resolve to one of these entries. Every numeric targetPort under extraPorts or
+extraServices.<key>.ports is therefore declared here as well, named after its Service port, so that a named
 targetPort has something to bind to.
 
 Entries are deduplicated by name and by number+protocol. A numeric targetPort
@@ -858,12 +859,15 @@ reaches a pod port whether or not the container declares it, so re-declaring an
 already-declared port would buy nothing and risk a duplicate name, which the API
 server rejects. The protocol is part of the key because the same number under
 two protocols is a distinct port — TCP and UDP on 53 is the ordinary DNS shape.
-Usage: {{ include "global-chart.containerPorts" (dict "service" $svc) | fromJsonArray }}
+The primary port is declared with service.enabled false too, so an extra Service
+may target it by name.
+Usage: {{ include "global-chart.containerPorts" $deploy | fromJsonArray }}
+Input: the workload.
 Numbers come back float64: see the file header.
 */}}
 {{- define "global-chart.containerPorts" -}}
-{{- $svc := .service -}}
-{{- $primary := include "global-chart.servicePrimaryPort" . | fromJson -}}
+{{- $svc := default (dict) .service -}}
+{{- $primary := include "global-chart.servicePrimaryPort" (dict "service" $svc) | fromJson -}}
 {{- $portName := $primary.name -}}
 {{- $targetPort := $primary.targetPort -}}
 {{- $containerPort := kindIs "string" $targetPort | ternary $primary.port $targetPort -}}
@@ -871,7 +875,11 @@ Numbers come back float64: see the file header.
 {{- $ports := list (dict "name" $portName "containerPort" $containerPort "protocol" $protocol) -}}
 {{- $names := dict $portName true -}}
 {{- $numbers := dict (printf "%s/%s" (include "global-chart.printScalar" $containerPort) $protocol) true -}}
-{{- range (default (list) $svc.extraPorts) -}}
+{{- $extraPorts := default (list) $svc.extraPorts -}}
+{{- range $extra := .extraServices -}}
+  {{- $extraPorts = concat $extraPorts (default (list) (default (dict) $extra).ports) -}}
+{{- end -}}
+{{- range $extraPorts -}}
   {{- if and (kindIs "map" .) (not (kindIs "string" .targetPort)) -}}
     {{- $extraProtocol := include "global-chart.extraPortProtocol" . -}}
     {{- $key := printf "%s/%s" (include "global-chart.printScalar" .targetPort) $extraProtocol -}}
@@ -917,21 +925,62 @@ Numbers come back float64: see the file header.
 {{- end }}
 
 {{/*
-Every port of a workload's Service, in the order service.yaml renders them:
+The Services a workload renders for its clients, as a JSON list: the primary
+one unless service.enabled is false, then each extraServices entry that is not
+empty, in key order (issue #381). The single home of that enumeration, read by
+service.yaml, validateFullname, validateNameCollisions,
+validateServiceTargetPorts and validateServicePorts. A StatefulSet's headless
+Service is not here: it is the workload's own plumbing, with none of the
+fields a client-facing Service takes (ADR 0020). The caller tests
+deploymentEnabled.
+Each entry: name (rendered) · path (its key under the workload: "service",
+"extraServices.<key>") · primary · portsKey (the list its declared ports sit
+in: "extraPorts", "ports") · spec (its values map) · generatedName (false when
+the entry fixes its own name).
+Usage: {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) }}
+Numbers come back float64: see the file header.
+*/}}
+{{- define "global-chart.workloadServices" -}}
+{{- $args := . -}}
+{{- $out := list -}}
+{{- $svc := default (dict) .deploy.service -}}
+{{- if eq (include "global-chart.serviceEnabled" $svc) "true" -}}
+  {{- $out = append $out (dict "name" (include "global-chart.deploymentFullname" .) "path" "service" "primary" true "portsKey" "extraPorts" "spec" $svc "generatedName" true) -}}
+{{- end -}}
+{{- range $key, $extra := .deploy.extraServices -}}
+  {{- if include "global-chart.isNonEmptyEntry" $extra -}}
+    {{- $path := printf "extraServices.%s" $key -}}
+    {{- $_ := required (printf "%s.%s.ports: mandatory, with at least one port" (include "global-chart.deploymentValuesPath" $args.deploymentName) $path) ($extra.ports | default "") -}}
+    {{- $name := include "global-chart.extraServiceName" (dict "root" $args.root "deploymentName" $args.deploymentName "key" $key "service" $extra) -}}
+    {{- $out = append $out (dict "name" $name "path" $path "primary" false "portsKey" "ports" "spec" $extra "generatedName" (empty $extra.name)) -}}
+  {{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end }}
+
+{{/*
+Every port of a Service of a workload, in the order service.yaml renders them:
 the primary port first (from servicePrimaryPort), then each extraPorts entry
-with its protocol from extraPortProtocol. The single home of that enumeration
+with its protocol from extraPortProtocol. An extra Service (issue #381) has no
+primary port: its `ports` entries only. The single home of that enumeration
 on the Service side, read by validateServicePorts and resolveBackend; the pod
 side, which deduplicates, is containerPorts.
 Usage: {{ $ports := include "global-chart.servicePorts" (dict "service" $svc) | fromJsonArray }}
-Input: as servicePrimaryPort.
+       {{ $ports := include "global-chart.servicePorts" (dict "extraService" $extra) | fromJsonArray }}
+Input: `service` as servicePrimaryPort, or `extraService`, an extraServices entry.
 Output: JSON list of {"name","port","protocol","index"}; index is the
-extraPorts position, -1 for the primary port. Numbers come back float64: see
+position in extraPorts or ports, -1 for the primary port. Numbers come back float64: see
 the file header.
 */}}
 {{- define "global-chart.servicePorts" -}}
-{{- $primary := include "global-chart.servicePrimaryPort" . | fromJson -}}
-{{- $ports := list (dict "name" $primary.name "port" $primary.port "protocol" $primary.protocol "index" -1) -}}
-{{- range $i, $port := (default (list) .service.extraPorts) -}}
+{{- $ports := list -}}
+{{- $entries := (default (dict) .extraService).ports -}}
+{{- if hasKey . "service" -}}
+  {{- $primary := include "global-chart.servicePrimaryPort" . | fromJson -}}
+  {{- $ports = list (dict "name" $primary.name "port" $primary.port "protocol" $primary.protocol "index" -1) -}}
+  {{- $entries = .service.extraPorts -}}
+{{- end -}}
+{{- range $i, $port := (default (list) $entries) -}}
   {{- /* A null item is validateNullItems' to report */ -}}
   {{- if kindIs "map" $port -}}
   {{- $ports = append $ports (dict "name" $port.name "port" $port.port "protocol" (include "global-chart.extraPortProtocol" $port) "index" $i) -}}
@@ -941,9 +990,9 @@ the file header.
 {{- end }}
 
 {{/*
-The protocol of a service.extraPorts entry: its own, uppercased, or TCP. The one
-home of that default, read by service.yaml, containerPorts and
-validateServicePorts.
+The protocol of a service.extraPorts or extraServices.<key>.ports entry: its
+own, uppercased, or TCP. The one home of that default, read by service.yaml,
+containerPorts and servicePorts.
 Usage: {{ include "global-chart.extraPortProtocol" $extraPort }}
 */}}
 {{- define "global-chart.extraPortProtocol" -}}
@@ -951,10 +1000,10 @@ Usage: {{ include "global-chart.extraPortProtocol" $extraPort }}
 {{- end }}
 
 {{/*
-The type of a workload's Service: its own, or ClusterIP. The one home of that
-default, read by service.yaml and validateServicePorts.
+The type of a workload's Service, primary or extra: its own, or ClusterIP. The
+one home of that default, read by service.yaml and validateServicePorts.
 Usage: {{ include "global-chart.serviceType" $svc }}
-Input: the workload's service map, already defaulted to (dict) by the caller.
+Input: the service map or extraServices entry, already defaulted to (dict) by the caller.
 */}}
 {{- define "global-chart.serviceType" -}}
 {{- ternary .type "ClusterIP" (eq (include "global-chart.isSet" (list . "type")) "true") -}}

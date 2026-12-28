@@ -52,6 +52,8 @@ surface (issue option 2) misses the typo that motivated the issue:
   (`matchLabels`, and `matchExpressions[]` with `key`, `operator`
   In/NotIn/Exists/DoesNotExist, `values`). NetworkPolicy v1 is the most stable
   of the four; its last addition was `endPort`, GA in 1.25.
+  *Amended by issue #382:* a `networkPolicies` entry is closed too, on the same
+  definitions, and its `podSelector` is a `labelSelector`.
 - **`probe`: closed, handler bodies included.** Top level: `exec`, `httpGet`,
   `tcpSocket`, `grpc`, `initialDelaySeconds`, `periodSeconds`,
   `timeoutSeconds`, `successThreshold`, `failureThreshold`,

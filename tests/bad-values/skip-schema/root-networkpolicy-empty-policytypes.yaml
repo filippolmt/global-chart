@@ -1,0 +1,7 @@
+# An empty policyTypes is rejected like a missing one (issue #382): Kubernetes
+# applies its default to it, Ingress and Egress if egress rules are set.
+# Expected fail substring: "networkPolicies.api.policyTypes: empty"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: []

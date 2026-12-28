@@ -247,7 +247,7 @@ spec:
             {{- . | nindent 12 }}
           {{- end }}
           ports:
-            {{- range (include "global-chart.containerPorts" (dict "service" $svc) | fromJsonArray) }}
+            {{- range (include "global-chart.containerPorts" $deploy | fromJsonArray) }}
             - name: {{ .name | quote }}
               containerPort: {{ include "global-chart.printScalar" .containerPort }}
               protocol: {{ .protocol }}

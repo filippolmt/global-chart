@@ -1,0 +1,6 @@
+# More than two policyTypes: a repeated one, which the API server counts.
+# API rejects: "may not specify more than two policyTypes"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: [Ingress, Egress, Ingress]

@@ -32,6 +32,7 @@ Each one is a complete values file that `make lint-chart` renders in CI.
 | Scheduled job, in a workload and at the root | [`examples/cronjob.yaml`](examples/cronjob.yaml) |
 | Database migration before the new pods | [`examples/migration-hook.yaml`](examples/migration-hook.yaml) |
 | Secret from an external store, read by a workload and its hook | [`examples/externalsecret.yaml`](examples/externalsecret.yaml) |
+| HTTP through the Gateway, a UDP port (STUN) straight to the pod | [`examples/direct-udp.yaml`](examples/direct-udp.yaml) |
 
 ## Rules that are easy to get wrong
 
@@ -153,6 +154,45 @@ source. See *Environment source* in `GLOSSARY.md`.
 both. Either one owns the count, and the workload renders no `spec.replicas`.
 Without an autoscaler, `replicaCount` defaults to 2. A DaemonSet takes none of
 the three.
+
+**A policy on more than one workload is a `networkPolicies` entry.**
+`workloads.<name>.networkPolicy` selects that workload's pods alone. A default
+deny, or a policy on several workloads or on job pods, is an entry of the root
+map `networkPolicies`, with `podSelector` and `policyTypes` both required and no
+`enabled` flag. `podSelector: {}` also selects the pods of the namespace the
+release does not own. `policyTypes` lists every direction that has rules, or the
+render fails; a direction listed with no rules is denied. Three things break
+under a default deny:
+
+- a `pre-upgrade` hook runs under the policies of the previous release, so with
+  egress denied it needs an allow rule released before it. A `pre-install` hook
+  runs before the release's policies exist;
+- the `helm test` connection pod, when ingress is denied and no policy allows it;
+- DNS, when egress is denied: allow port 53, UDP and TCP.
+
+**A UDP port goes through `udpRoutes` or an extra Service, depending on who
+must see the client.** Gateway API does not say whether a UDPRoute backend sees
+the client's address: it is up to the controller. Use `udpRoutes`, on a
+`service.extraPorts` entry, when the protocol does not care, or when your
+controller keeps both the client's IP and its port. Use
+`extraServices.<key>` with `type: LoadBalancer` when the protocol needs them
+and the controller proxies UDP, as Envoy Gateway does: STUN answers with the
+address it sees, and behind a proxy that is the proxy's. Keep HTTP on the
+primary ClusterIP Service: `service.type: LoadBalancer` would make every port
+of the workload public, HTTP included.
+
+Such a Service sets `externalTrafficPolicy: Local`. With `Cluster`, the
+Kubernetes default, any node may forward the packet to a pod elsewhere, and the
+pod sees that node's address and another port. With `Local` a node without a
+ready pod drops the traffic, so the load balancer must health-check the nodes.
+`loadBalancerIP` is deprecated by Kubernetes since 1.24 and depends on the
+provider: check whether yours wants an annotation instead.
+
+**An extra Service is named `<workload fullname>-<key>`, or by its `name`.**
+Set `name` only for a client that needs an exact host: it is used verbatim, so
+two releases in one namespace cannot both use it, and the chart cannot see a
+clash with a Service outside the release. An extra Service renders with
+`service.enabled: false` too, and is never the backend of an Ingress or a route.
 
 **No free-form manifest field.** There is no `extraObjects`, `rawResources`
 or similar, and none will be added ([ADR 0019](../adr/0019-the-chart-renders-only-what-it-can-validate.md)).

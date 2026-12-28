@@ -93,6 +93,12 @@ CANDIDATES = {
     "/$defs/podFailurePolicy/properties/rules/items/properties/onExitCodes/properties/containerName": ["a" * 63],
     "/$defs/hookJobSpec/properties/weight": None,  # an annotation Helm reads, not the API server
     "/$defs/serviceAccount/properties/name/anyOf/1": [SUBDOMAIN_253],
+    # DNS-1035 labels; "true" is one YAML reads as a boolean
+    "/$defs/optionalServiceName/anyOf/2": ["a" * 63, "a-0", "true"],
+    # no host bits set: Kubernetes 1.37 refuses them, older versions do not, and a pattern cannot tell (the $defs says so)
+    "/$defs/cidr/anyOf/0": ["0.0.0.0/0", "255.255.255.255/32"],
+    "/$defs/cidr/anyOf/1": ["::/0", "::1/128", "1:2:3:4:5:6:7::/112", "::2:3:4:5:6:7:8/128", "1::3:4:5:6:7:8/128",
+                            "1:2:3:4:5:6:7:8/128", "2001:DB8::/32"],
     "/$defs/optionalObjectName/anyOf/2": [SUBDOMAIN_253],
     "/$defs/l4RouteRule/properties/name": [SUBDOMAIN_253],
     "/$defs/externalSecret/properties/secretstore/properties/name": [SUBDOMAIN_253],
@@ -112,9 +118,11 @@ CANDIDATES = {
     "/$defs/jwtProvider/properties/localJWKS/properties/valueRef/properties/name": ["a" * 253],
     "/$defs/deploymentName": NAMING_KEY,
     "/$defs/jobName": NAMING_KEY,
+    "/$defs/deployment/properties/extraServices/propertyNames": NAMING_KEY,
     "/properties/httpRoutes/propertyNames": NAMING_KEY,
     "/properties/tcpRoutes/propertyNames": NAMING_KEY,
     "/properties/udpRoutes/propertyNames": NAMING_KEY,
+    "/properties/networkPolicies/propertyNames": NAMING_KEY,
     "/properties/secretStores/propertyNames": NAMING_KEY,
     "/$defs/secretStore/properties/serviceAccount/properties/name": [SUBDOMAIN_253],
 }

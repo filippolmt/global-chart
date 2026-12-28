@@ -1,0 +1,7 @@
+# The key becomes the NetworkPolicy name `<fullname>-<key>` (issue #382).
+# API rejects: "metadata.name: Invalid value: "api-verdict-global-chart-Default_Deny": a lowercase RFC 1123 subdomain must"
+# naming key: /properties/networkPolicies/propertyNames
+networkPolicies:
+  Default_Deny:
+    podSelector: {}
+    policyTypes: [Ingress]

@@ -11,7 +11,7 @@ The walk. Every node is walked, not only the top-level `$defs`: a closure nested
 inside one (`additionalProperties: false` on a property, on `items`) breaks just
 as silently (issue #177). `$ref` is not followed — its target is a `$defs` of
 its own and is walked there. The pointer is the literal JSON pointer relative to
-`$defs` (`deployment`, `service/properties/extraPorts/items`); the schema root
+`$defs` (`deployment`, `networkPolicy/properties/ingress/items`); the schema root
 is `#`. The six `allOf` branches are exempt at their root only: they must stay
 open (ADR 0006). A closed node under `if` or `not` fails outright: it decides a
 condition rather than what the values may carry, so no typo fixture can assert

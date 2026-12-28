@@ -20,6 +20,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   non-zero, Kubernetes' defaults of 1 and 0 included, so `maxSurge` needs
   `maxUnavailable: 0`. `hostNetwork`, `hostPID` and `hostPort` are not
   available. Deployments and StatefulSets render as before.
+- **`networkPolicies`** (issue #382): a root map that renders one NetworkPolicy
+  per entry, named `<fullname>-<key>`, on the pods its own `podSelector` picks:
+  a default deny of the namespace, several workloads, the pods of hooks and
+  cronjobs. An entry takes `annotations`, `podSelector`, `policyTypes`,
+  `ingress` and `egress`. `podSelector` and `policyTypes` are required; a null
+  entry renders nothing. The render fails on rules of a direction
+  `policyTypes` does not list, on an `endPort` the API server refuses, and on a
+  key whose name is that of a workload's rendered NetworkPolicy.
+  `workloads.<name>.networkPolicy` does not change. What a default deny does to
+  hooks and to `helm test`: README, *NetworkPolicies beyond one workload*.
+- **Extra Services per workload** (issue #381): each
+  `workloads.<name>.extraServices.<key>` renders a Service named `<workload
+  fullname>-<key>`, truncated to 63 characters, with the workload's labels and
+  selector and its own `type` (ClusterIP by default), `annotations` and `ports`
+  (required, the shape of `service.extraPorts`). Only its own ports are exposed,
+  so a UDP port that needs the client's address can have a LoadBalancer while
+  HTTP stays on the primary ClusterIP Service. An optional `name` replaces the
+  generated one, verbatim, for clients that need an exact host. It renders with
+  `service.enabled: false` too, its numeric `targetPort`s are declared on the
+  container, and it is no backend of an Ingress or a route. The render fails on
+  a named `targetPort` nothing declares, a duplicate port, a `nodePort` on a
+  ClusterIP Service and a name another Service of the release takes.
+- **`externalTrafficPolicy`, `loadBalancerIP` and `loadBalancerSourceRanges`**
+  on `service` and on every extra Service (issue #381). The first needs a
+  NodePort or LoadBalancer Service, the other two a LoadBalancer one: on any
+  other type they fail the render, `loadBalancerIP` too, which the API server
+  accepts and ignores. A source range must be a CIDR. They are never copied onto
+  a StatefulSet's headless Service.
 
 ### Changed
 
@@ -46,6 +74,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - New scenario `tests/daemonset.yaml` (issue #215), and `make e2e` asserts one
   ready pod of a DaemonSet on every node. `lint-templates`' kind-fields rule
   reads the field table of all three kinds, nested fields included.
+- New scenario `tests/networkpolicies.yaml` (issue #382): a default deny of the
+  namespace, beside a workload's own allow rule.
+- `make lint-release` no longer asks a Breaking entry for a template `fail`
+  whose message leads with a top-level values key the last release's schema
+  rejects: no values that rendered there can reach it (issue #382).
+- New scenarios `tests/extra-services.yaml` and
+  `docs/values-authors/examples/direct-udp.yaml` (issue #381): HTTP through an
+  `httpRoute` and STUN through an extra LoadBalancer Service, a fixed name and
+  the external-traffic fields. `nullItemFields` paths take `*`, a step into
+  every entry of a map.
 
 ## [5.2.0] — 2026-12-22
 

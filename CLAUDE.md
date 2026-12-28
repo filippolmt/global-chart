@@ -99,7 +99,9 @@ Read the pointer before changing the domain it names.
    Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
    named `{release}-{chart}-{name}`. The workload is a Deployment, or by `kind`
    (ADR 0020) a StatefulSet, which adds a headless Service and its claim
-   templates, or a DaemonSet, which takes no replica owner and no PDB. The selector label
+   templates, or a DaemonSet, which takes no replica owner and no PDB.
+   `extraServices.<key>` adds an *extra Service* each; `workloadServices`
+   enumerates it with the workload's own. The selector label
    `app.kubernetes.io/component: {name}` keeps their pods apart, and a
    selector is immutable: README, *Decide before the first install*.
 2. **Job scopes**: workload-scope hooks and cronjobs inherit from their

@@ -114,6 +114,33 @@ workloads: {}
   #     #     port: 8072
   #     #     targetPort: 8072
   #     #     appProtocol: http
+  #     # -- NodePort or LoadBalancer only: Cluster or Local (Local keeps the client's address)
+  #     externalTrafficPolicy: Local
+  #     # -- LoadBalancer only. Deprecated by Kubernetes in 1.24, provider-dependent
+  #     loadBalancerIP: 192.0.2.10
+  #     # -- LoadBalancer only: the client CIDRs let in
+  #     loadBalancerSourceRanges: [198.51.100.0/24]
+  #
+  #   # -- More Services over the same pods, each with its own type, annotations and
+  #   # ports, rendered as <workload fullname>-<key> even with service.enabled: false.
+  #   # Each port requires: name, port, targetPort, as in service.extraPorts.
+  #   # Takes the three external-traffic fields above too.
+  #   extraServices: {}
+  #   # extraServices:
+  #   #   stun:
+  #   #     type: LoadBalancer
+  #   #     externalTrafficPolicy: Local
+  #   #     ports:
+  #   #       - name: stun
+  #   #         port: 3478
+  #   #         targetPort: 3478
+  #   #         protocol: UDP
+  #   #   fixed:
+  #   #     name: database     # verbatim, for clients that need an exact host
+  #   #     ports:
+  #   #       - name: mysql
+  #   #         port: 3306
+  #   #         targetPort: 3306
   #
   #   # -- Resource requests & limits for pods
   #   resources:
@@ -541,6 +568,21 @@ tcpRoutes: {}
 # picks must be UDP. An offline render needs
 # `--api-versions gateway.networking.k8s.io/v1/UDPRoute`.
 udpRoutes: {}
+
+# -- NetworkPolicies, one per entry, named `<fullname>-<key>`, for pods a
+# workload's own `networkPolicy` does not select: a default deny of the
+# namespace, several workloads, the pods of hooks and cronjobs. An entry present
+# is a policy rendered. Each entry: { annotations?, podSelector, policyTypes,
+# ingress?, egress? }. `podSelector` and `policyTypes` are required;
+# `podSelector: {}` selects every pod of the namespace, those the release does
+# not own included. Rules of a direction `policyTypes` does not list fail the
+# render. What a default deny does to hooks and to `helm test`: the root README,
+# *NetworkPolicies beyond one workload*.
+networkPolicies: {}
+  # Example:
+  # default-deny:
+  #   podSelector: {}
+  #   policyTypes: [Ingress]
 
 # -- CronJobs configuration (map of named cronJobs). Can also be defined inside workloads to inherit image, configMap, secret, SA.
 cronJobs: {}

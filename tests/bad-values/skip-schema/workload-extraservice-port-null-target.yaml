@@ -1,0 +1,10 @@
+# A null in a required field of an extra Service's port (nullItemFields), as in
+# workload-service-extraport-null-port.yaml.
+# Expected fail substring: "workloads.relay.extraServices.stun.ports[0].targetPort: null"
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        ports:
+          - { name: stun, port: 3478, targetPort: null }
