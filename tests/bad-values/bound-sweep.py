@@ -78,8 +78,6 @@ CANDIDATES = {
     "/$defs/imageMap/if/properties/tag": None,  # the condition of if/then, not a bound
     "/$defs/imageMap/then/properties/digest": None,
     "/$defs/hpaTargetPercent": [str(INT32_MAX), str(INT32_MAX + 1)],
-    "/$defs/pdb/properties/minAvailable/oneOf/1": PERCENT,
-    "/$defs/pdb/properties/maxUnavailable/oneOf/1": PERCENT,
     "/$defs/countOrPercent/oneOf/1": PERCENT,
     # "0", "1e3", "true", "on": names YAML reads as a number or a boolean, unless the template quotes them (issue #251)
     "/$defs/dns1123Label": ["0", "1e3", "true", "0a", "a-0"],
@@ -126,7 +124,7 @@ CANDIDATES = {
     "/properties/secretStores/propertyNames": NAMING_KEY,
     "/$defs/secretStore/properties/serviceAccount/properties/name": [SUBDOMAIN_253],
 }
-PDB_PATTERNS = ["/$defs/pdb/properties/minAvailable/oneOf/1", "/$defs/pdb/properties/maxUnavailable/oneOf/1"]
+PERCENT_PATTERN = "/$defs/countOrPercent/oneOf/1"  # a PDB's and a DaemonSet rollout's
 
 
 def candidates(nodes):
@@ -228,14 +226,13 @@ def self_test(chart, files, flags, tmp):
     copy = pathlib.Path(tmp) / "pre-225" / chart.name
     shutil.copytree(chart, copy)
     schema = json.loads((copy / "values.schema.json").read_text())
-    for pointer in PDB_PATTERNS:
-        navigation.resolve_pointer(schema, pointer)["pattern"] = "^[0-9]+%$"
+    navigation.resolve_pointer(schema, PERCENT_PATTERN)["pattern"] = "^[0-9]+%$"
     (copy / "values.schema.json").write_text(json.dumps(schema))
-    findings, sent = run(copy, files, flags, tmp, only=set(PDB_PATTERNS))
+    findings, sent = run(copy, files, flags, tmp, only={PERCENT_PATTERN})
     if any('= "150%"' in f for f in findings):
         return None
     return (f"under the pre-#225 PDB pattern ^[0-9]+%$ the sweep sent {sent} case(s) and found no \"150%\": "
-            "no scenario sets a PDB bound, or the dry run does not reach the API server")
+            "no scenario sets a percentage there, or the dry run does not reach the API server")
 
 
 def main(argv):

@@ -9,10 +9,10 @@ your application pins (`global-chart-<version>`).
 
 One release runs one application: any number of `workloads.<name>` entries
 (each a Deployment, or by `kind` a StatefulSet or a DaemonSet), each with its
-own Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
-named `<fullname>-<name>` (`<release>-global-chart` unless the release name
-already contains `global-chart`, or `nameOverride` / `fullnameOverride` say
-otherwise). Around them: CronJobs and Helm hook
+own Service, ServiceAccount, ConfigMap, Secret, NetworkPolicy and, except on a
+DaemonSet, HPA and PDB, named `<fullname>-<name>` (`<release>-global-chart`
+unless the release name already contains `global-chart`, or `nameOverride` /
+`fullnameOverride` say otherwise). Around them: CronJobs and Helm hook
 Jobs, ExternalSecrets, an Ingress, Gateway API routes or both, RBAC, KEDA.
 
 Every field is in `charts/global-chart/values.schema.json`, with its

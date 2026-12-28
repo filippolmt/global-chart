@@ -13,7 +13,7 @@
       "anyOf": [{ "const": "" }, { "$ref": "#/$defs/dns1123Subdomain" }]
     },
     "workloads": {
-      "description": "The workloads of the release, keyed by name. Each entry renders a Deployment, a StatefulSet or a DaemonSet, by kind, with its Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy, named <fullname>-<key>.",
+      "description": "The workloads of the release, keyed by name. Each entry renders a Deployment, a StatefulSet or a DaemonSet, by kind, with its Service, ServiceAccount, ConfigMap, Secret, NetworkPolicy and, except a DaemonSet, HPA and PDB, named <fullname>-<key>.",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/deploymentName" },
       "additionalProperties": { "$ref": "#/$defs/deployment" }
@@ -356,7 +356,7 @@
       "description": "An empty portName is accepted only while the Service has one port: with extraPorts it is multi-port, and the API server requires every port of a multi-port Service to be named."
     },
     "servicePort": {
-      "description": "A port of a Service beside the primary one, declared in full: nothing is defaulted but the protocol.",
+      "description": "A Service port declared in full: nothing is defaulted but the protocol.",
       "type": "object",
       "properties": {
         "name": { "description": "Port name, on the Service and, for a numeric targetPort, on the container.", "$ref": "#/$defs/ianaSvcName" },
@@ -649,17 +649,11 @@
         "enabled": { "description": "Renders a policy/v1 PodDisruptionBudget selecting the workload's pods. Exactly one of minAvailable and maxUnavailable is required: the render fails on none or both.", "type": "boolean" },
         "minAvailable": {
           "description": "A count as an integer, or a percentage from 0% to 100% as a string (\"25%\"), as the API server requires. A digit string with no percent sign is rejected: spell a count as a number. The render fails when it leaves no pod to evict at the replica owner's floor (replicaCount, autoscaling.minReplicas or keda.minReplicaCount): set maxUnavailable: 0 to block evictions on purpose.",
-          "oneOf": [
-            { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-            { "type": "string", "pattern": "^(100|[1-9]?[0-9])%$" }
-          ]
+          "$ref": "#/$defs/countOrPercent"
         },
         "maxUnavailable": {
           "description": "A count as an integer, or a percentage from 0% to 100% as a string (\"25%\"), as the API server requires. A digit string with no percent sign is rejected: spell a count as a number.",
-          "oneOf": [
-            { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-            { "type": "string", "pattern": "^(100|[1-9]?[0-9])%$" }
-          ]
+          "$ref": "#/$defs/countOrPercent"
         }
       },
       "additionalProperties": false
