@@ -81,8 +81,17 @@ jobs:
       - name: Generate manifests
         run: make generate-templates
 
+      - name: Cache the kubeconform schemas
+        uses: actions/cache@v6
+        with:
+          path: .bin/kubeconform-cache
+          # the Makefile pins the Kubernetes version and the CRD catalog commit
+          key: kubeconform-${{ hashFiles('Makefile') }}
+          restore-keys: kubeconform-
+
+      # A second run downloads only what the first could not: the rest is cached.
       - name: Validate manifests (kubeconform)
-        run: make kubeconform
+        run: make kubeconform || { sleep 30; make kubeconform; }
 
       - name: Lint manifests (kube-linter)
         run: make kube-linter

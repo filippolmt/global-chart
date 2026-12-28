@@ -98,6 +98,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   the external-traffic fields. `nullItemFields` paths take `*`, a step into
   every entry of a map.
 
+- `make kubeconform` keeps the schemas it downloads in `.bin/kubeconform-cache`,
+  which CI restores between runs, and asks the CRD catalog for each kind's own
+  group instead of trying every group in turn. CI runs it a second time when the
+  first fails: a refused download no longer fails the job by itself.
+
 ### Migration guide from 5.2.0
 
 - A StatefulSet with `service.enabled: false`, on Kubernetes below 1.34, now

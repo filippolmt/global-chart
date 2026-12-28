@@ -41,6 +41,7 @@ KUBECONFORM_VERSION := v0.8.0
 # renovate: datasource=git-refs depName=https://github.com/datreeio/CRDs-catalog branch=main
 CRDS_CATALOG_REF := b2fda0af6c83ddb67f0f3190d0170c5daac622e6
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)
+KUBECONFORM_CACHE := .bin/kubeconform-cache
 
 # kind (end-to-end install tests)
 # KIND_KUBECONFIG is deliberately NOT ~/.kube/config: e2e must never be able to
@@ -382,19 +383,22 @@ generate-templates: lint-chart ## Generate templates for all test cases
 # Kubeconform
 # ============================================================================
 
+# raw.githubusercontent.com refuses downloads now and then on a shared CI runner. The
+# cache keeps every schema found, but never a 404: {{.Group}} asks the catalog for the
+# right directory at once, instead of trying one location per CRD group.
 kubeconform: generate-templates ## Validate generated manifests against the schema of the e2e cluster's Kubernetes (KIND_NODE_VERSION)
 	@echo "==> Running kubeconform..."
-	@docker run --rm \
+	@mkdir -p $(KUBECONFORM_CACHE)
+	@docker run --rm -u $$(id -u):$$(id -g) \
 		-v $(CURDIR):/work \
+		-v $(CURDIR)/$(KUBECONFORM_CACHE):/cache \
 		$(KUBECONFORM_IMAGE) \
+		-cache /cache \
 		-kubernetes-version $(patsubst v%,%,$(KIND_NODE_VERSION)) \
 		-strict \
 		-summary \
 		-schema-location default \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/external-secrets.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/gateway.networking.k8s.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/gateway.envoyproxy.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/keda.sh/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 		-output pretty \
 		/work/$(GENERATED_DIR)
 	@echo "==> Kubeconform validation passed!"
