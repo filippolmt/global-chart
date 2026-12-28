@@ -155,6 +155,8 @@ EXCEPTIONS = [
     Row(('workloads', '*', 'progressDeadlineSeconds'), NUMBER),
     Row(('workloads', '*', 'revisionHistoryLimit'), NUMBER),
     Row(('workloads', '*', 'updateStrategy', 'rollingUpdate', 'partition'), NUMBER),
+    Row(('workloads', '*', 'updateStrategy', 'rollingUpdate', 'maxUnavailable'), NUMBER),
+    Row(('workloads', '*', 'updateStrategy', 'rollingUpdate', 'maxSurge'), NUMBER),
     Row(('workloads', '*', 'keda', 'minReplicaCount'), NUMBER),
     Row(('workloads', '*', 'keda', 'maxReplicaCount'), NUMBER),
     Row(('workloads', '*', 'keda', 'cooldownPeriod'), NUMBER),

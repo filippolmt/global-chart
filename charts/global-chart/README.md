@@ -2,7 +2,7 @@
 
 ![Version: 5.2.0](https://img.shields.io/badge/Version-5.2.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 
-Reusable Helm chart for multi-workload Kubernetes applications—Deployments, StatefulSets, Services, Ingress, CronJobs, Hooks, ExternalSecrets, RBAC, HPA, PDB, NetworkPolicy, and more.
+Reusable Helm chart for multi-workload Kubernetes applications—Deployments, StatefulSets, DaemonSets, Services, Ingress, CronJobs, Hooks, ExternalSecrets, RBAC, HPA, PDB, NetworkPolicy, and more.
 
 **Homepage:** <https://github.com/filippolmt/global-chart>
 
@@ -31,7 +31,7 @@ Kubernetes: `>=1.27.0-0`
 | global.commonAnnotations | object | `{}` | Global annotations applied to metadata.annotations of ALL resources (including pod templates). A per-resource annotation of the same name wins, empty string included. The `helm.sh/hook*` annotations the chart emits itself are ignored here |
 | nameOverride | string | `""` | Override the chart name. Sets `app.kubernetes.io/name`, which is part of the workload's immutable `spec.selector`: decide it before the first install, or every existing workload has to be deleted and recreated to change it. |
 | fullnameOverride | string | `""` | Override the chart fullname |
-| workloads | object | `{}` (empty map) | The workloads of the release (map of named entries, each a Deployment or a StatefulSet by `kind`). Each entry supports an `enabled` field (bool, default `true`) to skip rendering of the workload and all its sub-resources (Service, ConfigMap, Secret, ServiceAccount, HPA, mounted ConfigMaps, CronJobs, Hooks). An Ingress that references a disabled entry will fail with a clear error. |
+| workloads | object | `{}` (empty map) | The workloads of the release (map of named entries, each a Deployment, a StatefulSet or a DaemonSet by `kind`). Each entry supports an `enabled` field (bool, default `true`) to skip rendering of the workload and all its sub-resources (Service, ConfigMap, Secret, ServiceAccount, HPA, mounted ConfigMaps, CronJobs, Hooks). An Ingress that references a disabled entry will fail with a clear error. |
 | ingress | object | `{"annotations":{},"className":"nginx","enabled":false,"hosts":[{"host":"chart-example.local","paths":[{"path":"/","pathType":"ImplementationSpecific"}],"service":{"name":""},"workload":""}],"tls":[]}` | Ingress configuration |
 | ingress.enabled | bool | `false` | Enable or disable Ingress |
 | ingress.className | string | `"nginx"` | IngressClass to use (e.g., nginx) |

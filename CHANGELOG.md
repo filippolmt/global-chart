@@ -5,6 +5,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`workloads.<name>.kind: DaemonSet`** (issue #215, [ADR 0020](docs/adr/0020-a-workload-kind-on-the-deployments-entry.md)).
+  An entry renders a DaemonSet, one pod per eligible node, through the same pod
+  spec, checksums, Service, NetworkPolicy, hooks and cronJobs as the other
+  kinds. It has no replica owner: `replicaCount`, `autoscaling`, `keda`, `pdb`
+  and `topologySpreadConstraints` are rejected on it, and so are the fields of
+  the other kinds. The Service stays on by default; there is no headless one.
+  `updateStrategy` takes `type` and `rollingUpdate` with `maxUnavailable` and
+  `maxSurge`, a count or a percentage; the render fails unless exactly one is
+  non-zero, Kubernetes' defaults of 1 and 0 included, so `maxSurge` needs
+  `maxUnavailable: 0`. `hostNetwork`, `hostPID` and `hostPort` are not
+  available. Values that rendered before render the same.
+
+### Changed
+
+- **Breaking: a DaemonSet's `rollingUpdate` whose `maxUnavailable` and
+  `maxSurge` are both zero or both non-zero fails the render** (issue #215),
+  naming `updateStrategy.rollingUpdate`, or `maxSurge` when it is set alone:
+  the API server refuses the object. It touches no values 5.2.0 accepted: its
+  schema rejected `kind: DaemonSet`.
+- Under `--skip-schema-validation`, the message for `updateStrategy` on a
+  Deployment names both kinds that take it: *a StatefulSet or DaemonSet field*
+  (issue #215).
+
+### Tests
+
+- New scenario `tests/daemonset.yaml` (issue #215), and `make e2e` asserts one
+  ready pod of a DaemonSet on every node. `lint-templates`' kind-fields rule
+  reads the field table of all three kinds, nested fields included.
+
+### Migration guide from 5.2.0
+
+- A DaemonSet's `updateStrategy.rollingUpdate` needs exactly one non-zero value
+  between `maxUnavailable` (default 1) and `maxSurge` (default 0): set
+  `maxUnavailable: 0` beside `maxSurge`. No values that rendered with 5.2.0
+  need an action.
+
 ## [5.2.0] — 2026-12-22
 
 ### Changed

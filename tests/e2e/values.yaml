@@ -225,6 +225,18 @@ workloads:
       - name: data
         size: 64Mi
 
+  # A DaemonSet that tolerates every taint, so every node is eligible (issue
+  # #215): the run asserts one ready pod per node.
+  agent:
+    kind: DaemonSet
+    image: busybox:1.36
+    command: ["sh", "-c"]
+    args: ["sleep 3600"]
+    service:
+      enabled: false
+    tolerations:
+      - operator: Exists
+
 hooks:
   # Lists ConfigMaps with the pod's own token: 403 without the Role copy, and
   # the pod never schedules without the SA copy (ADR 0010). curl, not busybox:

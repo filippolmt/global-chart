@@ -46,8 +46,8 @@ checks:
     # kubeconform validates the same manifests, against the cluster's Kubernetes
     # version and a pinned CRD catalog
     - "schema-validation"
-    # Only Always/OnFailure pass: a Deployment or StatefulSet leaves the field to
-    # its Always default, a job defaults to Never (podFailurePolicy requires it),
+    # Only Always/OnFailure pass: a workload leaves the field to its
+    # Always default, a job defaults to Never (podFailurePolicy requires it),
     # and the helm test Pod runs once
     - "restart-policy"
     # A completed hook Job is kept as the record of what ran until its next run

@@ -120,6 +120,19 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
+  # The 52-character limit is a StatefulSet's: a DaemonSet's revision label
+  # holds only the hash (issue #215).
+  - it: should accept a DaemonSet name longer than a StatefulSet's 52 characters
+    release:
+      name: rel
+    set:
+      workloads:
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
+          kind: DaemonSet
+          image: "fluent-bit:3.2"
+    asserts:
+      - notFailedTemplate: {}
+
   # ====== StatefulSet headless Service name (issue #211, ADR 0020) ======
   # <fullname>-headless is a Service name another entry's own Service can reach.
   - it: should fail when an entry's Service is named after a StatefulSet's headless Service

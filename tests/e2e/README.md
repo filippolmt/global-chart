@@ -22,7 +22,8 @@ workload `command`/`args` rendered → the SA a root-level `cronJobs` entry
 references exists in the cluster → every Service `targetPort` resolved to a
 container port and got endpoints → a StatefulSet became ready behind its
 headless Service, its claim is `Bound`, and a file written on it survived the
-pod's replacement (issue #211) → ScaledObject/TriggerAuthentication applied
+pod's replacement (issue #211) → a DaemonSet that tolerates every taint has
+exactly one ready pod on every node (issue #215) → ScaledObject/TriggerAuthentication applied
 with the `authenticationRef` resolved → KEDA marked the ScaledObject `Ready` and
 created the derived HPA with the rendered bounds → the `cron` trigger actually
 scaled the Deployment to its `desiredReplicas` → upgrade ran the pre-upgrade hook as `<sa>-hook` and kept the real SA's UID

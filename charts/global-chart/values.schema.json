@@ -13,7 +13,7 @@
       "anyOf": [{ "const": "" }, { "$ref": "#/$defs/dns1123Subdomain" }]
     },
     "workloads": {
-      "description": "The workloads of the release, keyed by name. Each entry renders a Deployment, or a StatefulSet with kind: StatefulSet, with its Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy, named <fullname>-<key>.",
+      "description": "The workloads of the release, keyed by name. Each entry renders a Deployment, a StatefulSet or a DaemonSet, by kind, with its Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy, named <fullname>-<key>.",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/deploymentName" },
       "additionalProperties": { "$ref": "#/$defs/deployment" }
@@ -904,15 +904,15 @@
     },
     "deployment": {
       "type": "object",
-      "description": "A workload of the release (ADR 0020). strategy and progressDeadlineSeconds apply to a Deployment only; updateStrategy, podManagementPolicy, volumeClaimTemplates and persistentVolumeClaimRetentionPolicy to a StatefulSet only.",
+      "description": "A workload of the release (ADR 0020). strategy and progressDeadlineSeconds apply to a Deployment only; podManagementPolicy, volumeClaimTemplates and persistentVolumeClaimRetentionPolicy to a StatefulSet only; updateStrategy to a StatefulSet or a DaemonSet. A DaemonSet takes no replicaCount, autoscaling, keda, pdb or topologySpreadConstraints.",
       "properties": {
         "enabled": { "description": "false skips the entry and every resource it renders, its hooks and cronjobs included; true when unset. An ingress or route backend naming it fails the render.", "type": "boolean" },
         "kind": {
-          "description": "The workload kind this entry renders as (ADR 0020): Deployment (the default) for interchangeable pods, StatefulSet for pods with a stable identity and claims of their own. Changing it on an installed entry replaces the workload.",
+          "description": "The workload kind this entry renders as (ADR 0020): Deployment (the default) for interchangeable pods, StatefulSet for pods with a stable identity and claims of their own, DaemonSet for one pod on every eligible node. Changing it on an installed entry replaces the workload.",
           "type": "string",
-          "enum": ["Deployment", "StatefulSet"]
+          "enum": ["Deployment", "StatefulSet", "DaemonSet"]
         },
-        "replicaCount": { "description": "Pods of the workload; 2 when unset. Ignored, and spec.replicas omitted, while autoscaling or keda owns the replicas.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "replicaCount": { "description": "Pods of the workload; 2 when unset. Ignored, and spec.replicas omitted, while autoscaling or keda owns the replicas. Not on a DaemonSet, whose pods follow the nodes.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
         "image": { "description": "Image of the main container: a full reference string, or a map of repository, tag or digest and pullPolicy. Required. Inherited by the workload's hooks and cronjobs unless they set their own.", "$ref": "#/$defs/image" },
         "command": { "description": "Overrides the image ENTRYPOINT of the main container; the image's own when unset. Never inherited by the workload's hooks and cronjobs.", "type": "array", "items": { "type": "string" } },
         "args": { "description": "Overrides the image CMD of the main container; the image's own when unset. Never inherited by the workload's hooks and cronjobs.", "type": "array", "items": { "type": "string" } },
@@ -943,13 +943,13 @@
         "startupProbe": { "description": "The main container's startup probe, rendered verbatim: liveness and readiness probes wait until it passes once.", "$ref": "#/$defs/probe", "properties": { "successThreshold": { "description": "1, or unset: the API server refuses any other value on a liveness or startup probe.", "const": 1 } } },
         "lifecycle": { "description": "The main container's lifecycle hooks (postStart, preStop), rendered verbatim: a preStop sleep gives endpoints time to drop the pod.", "type": "object" },
         "terminationGracePeriodSeconds": { "description": "Seconds between SIGTERM and SIGKILL on pod shutdown. Kubernetes defaults to 30.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-        "autoscaling": { "description": "A HorizontalPodAutoscaler for the workload. With enabled: true it owns the replicas: spec.replicas is omitted. Excludes keda.", "$ref": "#/$defs/autoscaling" },
-        "keda": { "description": "A KEDA ScaledObject for the workload; KEDA creates and owns its own HPA. With enabled: true it owns the replicas: spec.replicas is omitted. Excludes autoscaling. Needs the keda.sh CRDs.", "$ref": "#/$defs/kedaScaledObject" },
+        "autoscaling": { "description": "A HorizontalPodAutoscaler for the workload. With enabled: true it owns the replicas: spec.replicas is omitted. Excludes keda. Not on a DaemonSet.", "$ref": "#/$defs/autoscaling" },
+        "keda": { "description": "A KEDA ScaledObject for the workload; KEDA creates and owns its own HPA. With enabled: true it owns the replicas: spec.replicas is omitted. Excludes autoscaling. Not on a DaemonSet. Needs the keda.sh CRDs.", "$ref": "#/$defs/kedaScaledObject" },
         "reloader": { "description": "Opt-in Stakater Reloader annotations on the workload's metadata (ADR 0016).", "$ref": "#/$defs/deploymentReloader" },
         "strategy": { "description": "Deployment only: spec.strategy, rendered verbatim (type RollingUpdate with maxSurge and maxUnavailable, or Recreate).", "type": "object" },
-        "revisionHistoryLimit": { "description": "Old revisions kept for rollback: ReplicaSets for a Deployment, ControllerRevisions for a StatefulSet. Kubernetes defaults to 10.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "revisionHistoryLimit": { "description": "Old revisions kept for rollback: ReplicaSets for a Deployment, ControllerRevisions for a StatefulSet or a DaemonSet. Kubernetes defaults to 10.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
         "progressDeadlineSeconds": { "description": "Deployment only: seconds a rollout may go without progress before Kubernetes marks it failed. Kubernetes defaults to 600.", "type": "integer", "minimum": 1, "maximum": 2147483647 },
-        "updateStrategy": { "description": "StatefulSet only: RollingUpdate, with an optional partition, or OnDelete.", "$ref": "#/$defs/statefulSetUpdateStrategy" },
+        "updateStrategy": { "description": "StatefulSet or DaemonSet only: RollingUpdate, with its rollingUpdate settings, or OnDelete.", "$ref": "#/$defs/updateStrategy" },
         "podManagementPolicy": {
           "description": "StatefulSet only: OrderedReady (the Kubernetes default) starts and stops the pods one at a time, in ordinal order; Parallel does not wait. Immutable once the StatefulSet exists.",
           "type": "string",
@@ -961,8 +961,8 @@
           "items": { "$ref": "#/$defs/volumeClaimTemplate" }
         },
         "persistentVolumeClaimRetentionPolicy": { "description": "StatefulSet only: whether the claims are kept or deleted when the StatefulSet is deleted or scaled down. Both default to Retain.", "$ref": "#/$defs/persistentVolumeClaimRetentionPolicy" },
-        "topologySpreadConstraints": { "description": "The pod's topologySpreadConstraints, rendered verbatim: its labelSelector is not filled in, so name the selector labels yourself.", "type": "array" },
-        "pdb": { "description": "A PodDisruptionBudget for the workload, rendered when enabled.", "$ref": "#/$defs/pdb" },
+        "topologySpreadConstraints": { "description": "The pod's topologySpreadConstraints, rendered verbatim: its labelSelector is not filled in, so name the selector labels yourself. Not on a DaemonSet, whose controller already binds each pod to one node.", "type": "array" },
+        "pdb": { "description": "A PodDisruptionBudget for the workload, rendered when enabled. Not on a DaemonSet: kubectl drain does not evict its pods, and updateStrategy bounds a rollout.", "$ref": "#/$defs/pdb" },
         "networkPolicy": { "description": "A NetworkPolicy selecting the workload's pods, rendered when enabled.", "$ref": "#/$defs/networkPolicy" },
         "volumes": { "description": "The pod's volumes, each a native volume source. Not inherited by the workload's hooks and cronjobs.", "$ref": "#/$defs/volumes" },
         "volumeMounts": { "description": "The main container's volumeMounts. Not inherited by the workload's hooks and cronjobs.", "$ref": "#/$defs/volumeMounts" },
@@ -1027,26 +1027,59 @@
       },
       "additionalProperties": false,
       "if": { "properties": { "kind": { "const": "StatefulSet" } }, "required": ["kind"] },
-      "then": { "properties": { "strategy": false, "progressDeadlineSeconds": false } },
-      "else": {
+      "then": {
         "properties": {
-          "updateStrategy": false,
-          "podManagementPolicy": false,
-          "volumeClaimTemplates": false,
-          "persistentVolumeClaimRetentionPolicy": false
+          "strategy": false,
+          "progressDeadlineSeconds": false,
+          "updateStrategy": { "properties": { "rollingUpdate": { "properties": { "maxUnavailable": false, "maxSurge": false } } } }
+        }
+      },
+      "else": {
+        "if": { "properties": { "kind": { "const": "DaemonSet" } }, "required": ["kind"] },
+        "then": {
+          "properties": {
+            "strategy": false,
+            "progressDeadlineSeconds": false,
+            "updateStrategy": { "properties": { "rollingUpdate": { "properties": { "partition": false } } } },
+            "podManagementPolicy": false,
+            "volumeClaimTemplates": false,
+            "persistentVolumeClaimRetentionPolicy": false,
+            "replicaCount": false,
+            "autoscaling": false,
+            "keda": false,
+            "pdb": false,
+            "topologySpreadConstraints": false
+          }
+        },
+        "else": {
+          "properties": {
+            "updateStrategy": false,
+            "podManagementPolicy": false,
+            "volumeClaimTemplates": false,
+            "persistentVolumeClaimRetentionPolicy": false
+          }
         }
       }
     },
-    "statefulSetUpdateStrategy": {
-      "description": "StatefulSet only. Closed: a small, fixed shape (ADR 0017). rollingUpdate.maxUnavailable is left out: it is alpha. rollingUpdate is rejected with type OnDelete, as the API server does.",
+    "countOrPercent": {
+      "description": "A count as an integer, or a percentage from 0% to 100% as a string (\"25%\"), as the API server requires. A digit string with no percent sign is rejected: spell a count as a number.",
+      "oneOf": [
+        { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        { "type": "string", "pattern": "^(100|[1-9]?[0-9])%$" }
+      ]
+    },
+    "updateStrategy": {
+      "description": "How a rollout replaces the pods of a StatefulSet or a DaemonSet. Closed: a small, fixed shape (ADR 0017), each rollingUpdate field on the kind that takes it. rollingUpdate is rejected with type OnDelete, as the API server does.",
       "type": "object",
       "properties": {
-        "type": { "description": "RollingUpdate replaces the pods one at a time, highest ordinal first; OnDelete replaces a pod only when it is deleted. Unset, left out, and Kubernetes defaults to RollingUpdate.", "type": "string", "enum": ["RollingUpdate", "OnDelete"] },
+        "type": { "description": "RollingUpdate replaces the pods, a StatefulSet's one at a time and highest ordinal first, a DaemonSet's node by node within maxUnavailable or maxSurge; OnDelete replaces a pod only when it is deleted. Unset, left out, and Kubernetes defaults to RollingUpdate.", "type": "string", "enum": ["RollingUpdate", "OnDelete"] },
         "rollingUpdate": {
-          "description": "Only with type RollingUpdate: partition, the lowest ordinal the rollout updates.",
+          "description": "Only with type RollingUpdate: partition on a StatefulSet, maxUnavailable or maxSurge on a DaemonSet.",
           "type": "object",
           "properties": {
-            "partition": { "description": "Only the pods with an ordinal at or above it are updated.", "type": "integer", "minimum": 0, "maximum": 2147483647 }
+            "partition": { "description": "StatefulSet only: only the pods with an ordinal at or above it are updated.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
+            "maxUnavailable": { "description": "DaemonSet only: nodes that may be without a ready pod during the rollout. Kubernetes defaults to 1. The render fails unless exactly one of maxUnavailable and maxSurge is non-zero. Left out on a StatefulSet.", "$ref": "#/$defs/countOrPercent" },
+            "maxSurge": { "description": "DaemonSet only: nodes that may run the new pod beside the old one during the rollout. Kubernetes defaults to 0. A non-zero value needs maxUnavailable: 0.", "$ref": "#/$defs/countOrPercent" }
           },
           "additionalProperties": false
         }

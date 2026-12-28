@@ -278,11 +278,12 @@ validateAutoscalingConflict: this helper takes the HPA first and cannot see a
 conflict.
 - "workload": replicaCount, or 2 when absent;
 - "hpa": autoscaling.minReplicas (hpa.yaml fails it when absent);
-- "keda": keda.minReplicaCount, or 0 when absent, KEDA's own default.
+- "keda": keda.minReplicaCount, or 0 when absent, KEDA's own default;
+- "nodes": a DaemonSet has no replica owner, its count follows the nodes
+  (issue #215). `count` is null: no spec.replicas, and no floor to read.
 `count` is the value as values carry it, a null included: printScalar at the
 reader fails it naming `path`, the key that set it. `default` is true when no
 key set it, so a message names the default, not a key the user never wrote.
-A DaemonSet (issue #215) has no replica owner: it needs an owner of its own here.
 Usage: {{- $floor := include "global-chart.replicaFloor" (dict "deploy" $deploy "errCtx" $errCtx) | fromJson }}
 Returns: JSON {"owner": …, "count": …, "path": …, "default": …}.
 */}}
@@ -290,7 +291,9 @@ Returns: JSON {"owner": …, "count": …, "path": …, "default": …}.
 {{- $deploy := .deploy -}}
 {{- $hpa := default (dict) $deploy.autoscaling -}}
 {{- $keda := default (dict) $deploy.keda -}}
-{{- if $hpa.enabled -}}
+{{- if include "global-chart.isDaemonSet" $deploy -}}
+{{- dict "owner" "nodes" "count" nil "path" (printf "%s.kind" .errCtx) "default" false | toJson -}}
+{{- else if $hpa.enabled -}}
 {{- dict "owner" "hpa" "count" $hpa.minReplicas "path" (printf "%s.autoscaling.minReplicas" .errCtx) "default" false | toJson -}}
 {{- else if $keda.enabled -}}
 {{- dict "owner" "keda" "count" (ternary $keda.minReplicaCount 0 (hasKey $keda "minReplicaCount")) "path" (printf "%s.keda.minReplicaCount" .errCtx) "default" (not (hasKey $keda "minReplicaCount")) | toJson -}}
@@ -306,6 +309,15 @@ Usage: {{- if include "global-chart.isStatefulSet" $deploy }}
 */}}
 {{- define "global-chart.isStatefulSet" -}}
 {{- if eq (include "global-chart.workloadKind" .) "StatefulSet" -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Whether a workloads entry renders a DaemonSet (issue #215), as isStatefulSet
+above. Returns "true" or "".
+Usage: {{- if include "global-chart.isDaemonSet" $deploy }}
+*/}}
+{{- define "global-chart.isDaemonSet" -}}
+{{- if eq (include "global-chart.workloadKind" .) "DaemonSet" -}}true{{- end -}}
 {{- end }}
 
 {{/*

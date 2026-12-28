@@ -84,7 +84,7 @@ is the source of truth, this table is only the routing.
 | `_job-helpers.tpl` | The one pod spec of every hook and cronjob, both scopes: image resolution, CronJob and Job spec fields, `jobValuesPath` |
 | `_serviceaccount-helpers.tpl` | Every ServiceAccount rendered or bound (`resolveServiceAccount`, the job resolver) and the SA side of the hook copies (ADR 0010, 0011) |
 | `_hook-helpers.tpl` | The `helm.sh/hook*` annotations from the role table, the phase cut `hookReadsPrereqCopy`, the hook-copy consumer scans, `hookEntries` (the one walk over hooks) |
-| `_render-helpers.tpl` | `workloadKind` / `isStatefulSet`, `replicaFloor`, `podVolumeNames`, `printScalar`, `isSet`, null checks (`rejectNull`, `rejectNullItems`, `isNamedEntry`, `isNonEmptyEntry`), a passthrough surface without its nulls (`passthroughYaml`, `dropNullsInPlace`, `isSetPassthrough`), render blocks, ports, `resolveBackend`, `podSpecOwners`, route lists |
+| `_render-helpers.tpl` | `workloadKind` / `isStatefulSet` / `isDaemonSet`, `replicaFloor`, `podVolumeNames`, `printScalar`, `isSet`, null checks (`rejectNull`, `rejectNullItems`, `isNamedEntry`, `isNonEmptyEntry`), a passthrough surface without its nulls (`passthroughYaml`, `dropNullsInPlace`, `isSetPassthrough`), render blocks, ports, `resolveBackend`, `podSpecOwners`, route lists |
 | `_keda-helpers.tpl` | KEDA names, trigger and `authenticationRef` resolution |
 | `_basicauth-helpers.tpl` | Envoy Basic Auth on an HTTPRoute: the `{SHA}` htpasswd hash; random credentials kept by Argo CD (ADR 0024) |
 | `_jwt-helpers.tpl` | Envoy JWT authentication on an HTTPRoute: `jwtSpec`, the providers' render checks (issue #261) |
@@ -97,9 +97,9 @@ Read the pointer before changing the domain it names.
 
 1. **Workloads**: each `workloads.<name>` renders its own workload,
    Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
-   named `{release}-{chart}-{name}`. The workload is a Deployment, or a
-   StatefulSet with `kind: StatefulSet` (ADR 0020), which adds a headless
-   Service and its claim templates. The selector label
+   named `{release}-{chart}-{name}`. The workload is a Deployment, or by `kind`
+   (ADR 0020) a StatefulSet, which adds a headless Service and its claim
+   templates, or a DaemonSet, which takes no replica owner and no PDB. The selector label
    `app.kubernetes.io/component: {name}` keeps their pods apart, and a
    selector is immutable: README, *Decide before the first install*.
 2. **Job scopes**: workload-scope hooks and cronjobs inherit from their
@@ -127,7 +127,8 @@ Read the pointer before changing the domain it names.
    templates check them, so `failedTemplate` tests stay possible. A *removed
    key* stays declared until the next major, so its `fail` is reached (ADR 0022).
 6. **One replica owner**: `autoscaling` (HPA) and `keda` (ScaledObject)
-   exclude each other per workload, and either one omits `spec.replicas`
+   exclude each other per workload, and either one omits `spec.replicas`; a
+   DaemonSet has no owner and takes neither
    (*Replica owner* in `GLOSSARY.md`, ADR 0003, ADR 0012). The owner and the
    fewest pods it keeps: `replicaFloor`.
 7. **No `appVersion`**: `app.kubernetes.io/version` is emitted only when the

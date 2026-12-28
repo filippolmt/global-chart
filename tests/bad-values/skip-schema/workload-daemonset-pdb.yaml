@@ -1,0 +1,10 @@
+# pdb on a DaemonSet, under --skip-schema-validation: the backstop guard in
+# workload.yaml names it (issue #215, ADR 0020).
+# Expected fail substring: "workloads.agent.pdb: a Deployment or StatefulSet field, and this entry renders a DaemonSet. Drop it, or set kind: Deployment or StatefulSet."
+workloads:
+  agent:
+    kind: DaemonSet
+    image: nginx:1.25
+    pdb:
+      enabled: true
+      minAvailable: 1

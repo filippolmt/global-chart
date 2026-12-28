@@ -1,0 +1,55 @@
+# DaemonSet scenario (issue #215, ADR 0020): a log agent on every node, tainted
+# ones included, reading the host's logs and serving no port; and a node cache
+# behind its Service, replaced by a surge on the nodes its affinity selects,
+# with a hook and a cronjob that inherit from it.
+workloads:
+  logs:
+    kind: DaemonSet
+    image:
+      repository: fluent/fluent-bit
+      tag: "3.2.0"
+    service:
+      enabled: false
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxUnavailable: "10%"
+        maxSurge: 0
+    tolerations:
+      - operator: Exists
+    volumeMounts:
+      - name: varlog
+        mountPath: /var/log
+        readOnly: true
+    volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+
+  cache:
+    kind: DaemonSet
+    image:
+      repository: nginx
+      tag: "1.25"
+    configMap:
+      CACHE_SIZE: 1g
+    updateStrategy:
+      rollingUpdate:
+        maxUnavailable: 0
+        maxSurge: "25%"
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/os
+                  operator: In
+                  values: [linux]
+    hooks:
+      post-upgrade:
+        warm:
+          command: ["./warm.sh"]
+    cronJobs:
+      prune:
+        schedule: "0 3 * * *"
+        command: ["./prune.sh"]
