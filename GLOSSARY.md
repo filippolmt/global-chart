@@ -41,6 +41,10 @@ _Avoid_: chart store, managed store, secret backend
 The port a workload's Service exposes when no other is declared. It is the only one with defaults of its own: number, name, protocol and target port exist even when nobody writes them, while every extra port must be declared in full. A default that holds for the primary port does not automatically hold for an extra port, nor for the port of a Service the chart does not create.
 _Avoid_: default port, first port, http port
 
+**Extra Service**:
+A Service a workload declares beside its own, over the same pods but with ports, a type and annotations of its own. It exists so that one port can be exposed differently from the others: a protocol that must see the client's address goes straight to the pod while HTTP stays behind the Gateway. It has no primary port, because nothing about it is implied: it exposes what it declares and nothing else. Its name follows the workload's unless it is fixed, and a fixed name belongs to the namespace, not to the release: two releases that fix the same one are in conflict, and neither can tell. It is not a backend: ingresses and routes reach a workload through its own Service.
+_Avoid_: additional Service, secondary Service, second Service
+
 **HTTP routing layer**:
 The resources through which HTTP traffic reaches the workloads: the Ingress, the Gateway's HTTP routes, or both. When both carry a hostname, the infrastructure (DNS) decides which one gets its traffic, not the chart. L4 routes are not part of it.
 _Avoid_: routing layer (without "HTTP"), ingress layer, exposure layer

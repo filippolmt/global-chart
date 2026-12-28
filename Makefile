@@ -133,6 +133,7 @@ TEST_CASES := \
 	tests/multi-workload.yaml:multi:multi-workload \
 	tests/service-disabled.yaml:svc-disabled:service-disabled \
 	tests/service-extra-ports.yaml:svc-extra-ports:service-extra-ports \
+	tests/extra-services.yaml:extra-services:extra-services \
 	tests/raw-workload.yaml:raw:raw-workload \
 	tests/workload-hooks-cronjobs.yaml:deploy-hooks:workload-hooks-cj \
 	tests/hooks-sa-inheritance.yaml:hooks-sa:hooks-sa-inheritance \
@@ -152,7 +153,8 @@ TEST_CASES := \
 	docs/values-authors/examples/worker.yaml:example-worker:example-worker \
 	docs/values-authors/examples/cronjob.yaml:example-cronjob:example-cronjob \
 	docs/values-authors/examples/migration-hook.yaml:example-migration-hook:example-migration-hook \
-	docs/values-authors/examples/externalsecret.yaml:example-externalsecret:example-externalsecret
+	docs/values-authors/examples/externalsecret.yaml:example-externalsecret:example-externalsecret \
+	docs/values-authors/examples/direct-udp.yaml:example-direct-udp:example-direct-udp
 
 # Default target
 .DEFAULT_GOAL := help

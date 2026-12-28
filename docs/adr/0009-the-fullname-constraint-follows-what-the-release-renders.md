@@ -33,6 +33,10 @@ container after the job key, so `helm template my.app … --set cronJobs.…`
 renders valid names today — a label rule everywhere would break it, for no
 invalid name prevented.
 
+*Amended by issue #381:* the digit check also covers a workload's extra Service,
+except one with a fixed `name`: nothing in that name comes from the fullname, and
+the schema holds it to a DNS-1035 label by itself.
+
 **Not a container name decoupled from the fullname.** It would remove the dot
 problem for containers at the root, but it renames the container of every
 Deployment, which is breaking for anyone who selects on it. Deferred to the next

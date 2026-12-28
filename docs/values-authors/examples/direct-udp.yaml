@@ -1,0 +1,36 @@
+# A relay serving HTTP and STUN. HTTP goes through the Gateway, on the primary
+# ClusterIP Service; the UDP port goes straight to the pod through an extra
+# LoadBalancer Service, because STUN answers with the address it sees.
+workloads:
+  relay:
+    image:
+      repository: ghcr.io/example/relay
+      tag: "1.4.2"
+    replicaCount: 2
+    service:
+      port: 8080
+    extraServices:
+      stun:                           # Service <release>-global-chart-relay-stun
+        type: LoadBalancer
+        annotations:
+          ignore-check.kube-linter.io/exposed-services: "STUN is public on purpose"   # for kube-linter only
+        externalTrafficPolicy: Local  # Cluster would hide the client's IP and port
+        ports:
+          - name: stun
+            port: 3478
+            targetPort: 3478          # declared on the container too
+            protocol: UDP
+    resources:
+      requests: { cpu: 200m, memory: 256Mi }
+      limits: { memory: 512Mi }
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: envoy-gateway-system
+  hostnames:
+    - relay.example.com
+  rules:
+    - backendRefs:
+        - workload: relay

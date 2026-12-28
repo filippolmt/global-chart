@@ -1,0 +1,11 @@
+# A prefix length past 32 on an IPv4 range (issue #381).
+# API rejects: "spec.LoadBalancerSourceRanges[0]: Invalid value: "198.51.100.0/33""
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        type: LoadBalancer
+        loadBalancerSourceRanges: [198.51.100.0/33]
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }

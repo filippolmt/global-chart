@@ -1,0 +1,11 @@
+# An extra Service has no primary port to fall back on (issue #381): the API
+# server rejects a Service with no ports. The schema requires a non-empty list;
+# under --skip-schema-validation the template names it.
+# Expected fail substring: "workloads.relay.extraServices.stun.ports: mandatory, with at least one port"
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        type: LoadBalancer
+        ports: []

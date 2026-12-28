@@ -1,0 +1,8 @@
+# externalTrafficPolicy on a ClusterIP Service, the default type: the API server
+# answers `may only be set for externally-accessible services` (issue #381).
+# Expected fail substring: "workloads.web.service.externalTrafficPolicy: set on a ClusterIP Service, which the API server rejects: only a NodePort or LoadBalancer Service takes externalTrafficPolicy"
+workloads:
+  web:
+    image: nginx:1.25
+    service:
+      externalTrafficPolicy: Local

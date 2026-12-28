@@ -199,6 +199,20 @@ Usage: {{ include "global-chart.headlessServiceName" (dict "root" $root "deploym
 {{- end }}
 
 {{/*
+Name of an extra Service of a workload (issue #381): its own `name`, verbatim
+and never truncated (the schema holds it to a DNS-1035 label of 63), or
+<deploymentFullname>-<key>, truncated at 63. A null or "" name is unset.
+Usage: {{ include "global-chart.extraServiceName" (dict "root" $root "deploymentName" $name "key" $key "service" $extra) }}
+*/}}
+{{- define "global-chart.extraServiceName" -}}
+{{- if .service.name -}}
+{{- .service.name -}}
+{{- else -}}
+{{- include "global-chart.truncName" (list (printf "%s-%s" (include "global-chart.deploymentFullname" .) .key) 63) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Default ServiceAccount name of an rbacs.roles entry, <role>-sa, used whether the
 SA is created or bound. The single home of that name and its truncation.
 Usage: {{ include "global-chart.rbacDefaultServiceAccountName" $role.name }}

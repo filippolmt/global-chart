@@ -1,0 +1,12 @@
+# covers: extraService
+# sessionAffinity is not offered (issue #381): no template reads it, so without
+# the closure it is dropped and the clients are spread over the pods.
+# API accepts: dropped: no template reads the unknown key, so the manifest never carries it
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        sessionAffinity: ClientIP
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }

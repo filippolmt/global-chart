@@ -315,11 +315,7 @@
       "properties": {
         "enabled": { "description": "Render the workload's Service; true when unset. false drops it, and an ingress or route backend naming the workload fails the render. A StatefulSet keeps its headless Service either way.", "type": "boolean" },
         "portName": { "description": "Name of the primary port, on the Service and the container; \"http\" when unset. A route or ingress backend picks a port by this name.", "anyOf": [{ "const": "" }, { "$ref": "#/$defs/ianaSvcName" }] },
-        "type": {
-          "description": "ClusterIP (the default), NodePort or LoadBalancer.",
-          "type": "string",
-          "enum": ["ClusterIP", "NodePort", "LoadBalancer"]
-        },
+        "type": { "description": "ClusterIP (the default), NodePort or LoadBalancer.", "$ref": "#/$defs/serviceType" },
         "port": { "description": "Port the Service exposes for the primary port; 80 when unset.", "type": "integer", "minimum": 1, "maximum": 65535 },
         "targetPort": {
           "description": "The pod port the primary port forwards to: a number, which becomes the container's declared port, or the name of a declared container port. Defaults to portName, with the container port then equal to port. A name no container port declares fails the render.",
@@ -337,31 +333,96 @@
         "extraPorts": {
           "description": "More ports of the same Service, after the primary one. Names and port+protocol pairs are unique across the primary port and every entry. A numeric targetPort is also declared on the container, under the entry's name, unless the container already declares that number and protocol.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": { "description": "Port name, on the Service and, for a numeric targetPort, on the container.", "$ref": "#/$defs/ianaSvcName" },
-              "port": { "description": "Port the Service exposes.", "type": "integer", "minimum": 1, "maximum": 65535 },
-              "targetPort": {
-                "description": "The pod port it forwards to: a number, declared on the container under the entry's name unless that number and protocol already are, or the name of a declared container port.",
-                "anyOf": [{ "const": "" }, { "$ref": "#/$defs/portNumberOrName" }]
-              },
-              "protocol": {
-                "description": "TCP (the default), UDP or SCTP.",
-                "$ref": "#/$defs/portProtocol"
-              },
-              "appProtocol": { "description": "The port's appProtocol, rendered verbatim, such as http or kubernetes.io/h2c.", "type": "string" },
-              "nodePort": { "description": "Fixed node port, in the cluster's default NodePort range: for a NodePort or LoadBalancer Service only. Unset, Kubernetes picks one.", "type": "integer", "minimum": 30000, "maximum": 32767 }
-            },
-            "required": ["name", "port", "targetPort"],
-            "additionalProperties": false
-          }
-        }
+          "items": { "$ref": "#/$defs/servicePort" }
+        },
+        "externalTrafficPolicy": { "description": "Which nodes send external traffic to the pods, for a NodePort or LoadBalancer Service only: Cluster (Kubernetes' default) or Local, which keeps the client's source address. On another type it fails the render. Not copied onto a StatefulSet's headless Service.", "$ref": "#/$defs/externalTrafficPolicy" },
+        "loadBalancerIP": { "description": "The address asked of the load balancer, for a LoadBalancer Service only; on another type it fails the render. Deprecated by Kubernetes in 1.24: support depends on the provider, and some use an annotation instead. Not copied onto a StatefulSet's headless Service.", "$ref": "#/$defs/loadBalancerIP" },
+        "loadBalancerSourceRanges": { "description": "The client ranges the load balancer lets in, for a LoadBalancer Service only; on another type it fails the render. Not copied onto a StatefulSet's headless Service.", "$ref": "#/$defs/loadBalancerSourceRanges" }
       },
       "additionalProperties": false,
       "if": { "required": ["extraPorts"], "properties": { "extraPorts": { "minItems": 1 } } },
       "then": { "properties": { "portName": { "minLength": 1 } } },
       "description": "An empty portName is accepted only while the Service has one port: with extraPorts it is multi-port, and the API server requires every port of a multi-port Service to be named."
+    },
+    "servicePort": {
+      "description": "A port of a Service beside the primary one, declared in full: nothing is defaulted but the protocol.",
+      "type": "object",
+      "properties": {
+        "name": { "description": "Port name, on the Service and, for a numeric targetPort, on the container.", "$ref": "#/$defs/ianaSvcName" },
+        "port": { "description": "Port the Service exposes.", "type": "integer", "minimum": 1, "maximum": 65535 },
+        "targetPort": {
+          "description": "The pod port it forwards to: a number, declared on the container under the entry's name unless that number and protocol already are, or the name of a declared container port.",
+          "anyOf": [{ "const": "" }, { "$ref": "#/$defs/portNumberOrName" }]
+        },
+        "protocol": {
+          "description": "TCP (the default), UDP or SCTP.",
+          "$ref": "#/$defs/portProtocol"
+        },
+        "appProtocol": { "description": "The port's appProtocol, rendered verbatim, such as http or kubernetes.io/h2c.", "type": "string" },
+        "nodePort": { "description": "Fixed node port, in the cluster's default NodePort range: for a NodePort or LoadBalancer Service only. Unset, Kubernetes picks one.", "type": "integer", "minimum": 30000, "maximum": 32767 }
+      },
+      "required": ["name", "port", "targetPort"],
+      "additionalProperties": false
+    },
+    "serviceType": {
+      "description": "The type of a Service the chart renders. ExternalName is not offered: it takes neither ports nor a selector.",
+      "type": "string",
+      "enum": ["ClusterIP", "NodePort", "LoadBalancer"]
+    },
+    "externalTrafficPolicy": {
+      "description": "Cluster lets any node forward to any pod, and the pod sees a node's address and another port. Local forwards only to pods on the node that received the packet, and the pod sees the client's own IP and port.",
+      "type": "string",
+      "enum": ["Cluster", "Local"]
+    },
+    "loadBalancerIP": {
+      "description": "Service.spec.loadBalancerIP, rendered verbatim. Kubernetes deprecated it in 1.24, and support depends on the provider: some ignore it, some use an annotation instead. The empty string is unset.",
+      "type": "string"
+    },
+    "loadBalancerSourceRanges": {
+      "description": "Service.spec.loadBalancerSourceRanges. Enforced by the provider: one without the feature ignores it. An empty list is unset.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/cidr" }
+    },
+    "cidr": {
+      "description": "An IPv4 or IPv6 range in CIDR notation, such as 198.51.100.0/24 or 2001:db8::/32. Two patterns, because Go regexp cannot parse an address: the IPv6 one lists the places `::` can take. An IPv4-mapped IPv6 address is not accepted. Bits set past the prefix length (198.51.100.7/24) pass here: a pattern cannot see them, and recent Kubernetes versions (1.37) reject them at apply, while older ones do not.",
+      "type": "string",
+      "anyOf": [
+        { "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])$" },
+        { "pattern": "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(:[0-9a-fA-F]{1,4}){1,6}|:((:[0-9a-fA-F]{1,4}){1,7}|:))/(12[0-8]|1[01][0-9]|[1-9]?[0-9])$" }
+      ]
+    },
+    "optionalServiceName": {
+      "description": "A name for a Service, used verbatim, or null / \"\" for unset: a DNS-1035 label of at most 63 characters, so lowercase alphanumerics and '-', starting with a letter and ending with an alphanumeric.",
+      "anyOf": [
+        { "type": "null" },
+        { "const": "" },
+        { "type": "string", "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 }
+      ]
+    },
+    "extraService": {
+      "description": "An extra Service of a workload (GLOSSARY.md, issue #381): the workload's labels and selector, its own type, annotations and ports, and no primary port. An empty entry renders nothing.",
+      "type": "object",
+      "properties": {
+        "name": { "description": "Replaces the generated name <workload fullname>-<key>, verbatim and never truncated, for a client that needs an exact host. The name is fixed: two releases in one namespace cannot both use it. Null or \"\" keeps the generated name.", "$ref": "#/$defs/optionalServiceName" },
+        "type": { "description": "ClusterIP (the default), NodePort or LoadBalancer.", "$ref": "#/$defs/serviceType" },
+        "annotations": {
+          "description": "Annotations on this Service, merged over global.commonAnnotations. It does not take service.annotations.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "ports": {
+          "description": "The ports this Service exposes, and only these; at least one. Names and port+protocol pairs are unique within the entry. A numeric targetPort is also declared on the container, under the entry's name, unless the container already declares that name, or that number and protocol.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/servicePort" }
+        },
+        "externalTrafficPolicy": { "description": "Which nodes send external traffic to the pods, for a NodePort or LoadBalancer Service only: Cluster (Kubernetes' default) or Local, which keeps the client's source address. On another type it fails the render.", "$ref": "#/$defs/externalTrafficPolicy" },
+        "loadBalancerIP": { "description": "The address asked of the load balancer, for a LoadBalancer Service only; on another type it fails the render. Deprecated by Kubernetes in 1.24: support depends on the provider, and some use an annotation instead.", "$ref": "#/$defs/loadBalancerIP" },
+        "loadBalancerSourceRanges": { "description": "The client ranges the load balancer lets in, for a LoadBalancer Service only; on another type it fails the render.", "$ref": "#/$defs/loadBalancerSourceRanges" }
+      },
+      "additionalProperties": false,
+      "if": { "minProperties": 1 },
+      "then": { "required": ["ports"] }
     },
     "hpaTargetPercent": {
       "type": ["integer", "string"],
@@ -937,6 +998,12 @@
         "securityContext": { "description": "The main container's securityContext, rendered verbatim (runAsUser, readOnlyRootFilesystem, ...). Inherited by the workload's hooks and cronjobs.", "type": "object" },
         "automountServiceAccountToken": { "description": "Pod-level automountServiceAccountToken; omitted when unset, and the ServiceAccount decides. Wins over the ServiceAccount's setting. Inherited by the workload's hooks and cronjobs (ADR 0014).", "type": "boolean" },
         "service": { "description": "The Service in front of the workload, rendered by default: one primary port plus extraPorts. Its ports also declare the main container's ports.", "$ref": "#/$defs/service" },
+        "extraServices": {
+          "description": "More Services in front of the workload's pods, keyed by name, each rendered as <workload fullname>-<key>, or under its own name (issue #381). Independent of service.enabled. For a port that must reach the pod without the HTTP one becoming public, such as UDP that needs the client's address.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/dns1123Label", "maxLength": 63 },
+          "additionalProperties": { "$ref": "#/$defs/extraService" }
+        },
         "resources": { "description": "Resource requests and limits of the main container, rendered verbatim; none when unset. Not inherited by the workload's hooks and cronjobs, which fall back to defaults.resources.", "$ref": "#/$defs/resources" },
         "livenessProbe": { "description": "The main container's liveness probe, rendered verbatim: the kubelet restarts the container when it fails.", "$ref": "#/$defs/probe", "properties": { "successThreshold": { "description": "1, or unset: the API server refuses any other value on a liveness or startup probe.", "const": 1 } } },
         "readinessProbe": { "description": "The main container's readiness probe, rendered verbatim: the pod receives Service traffic only while it passes.", "$ref": "#/$defs/probe" },

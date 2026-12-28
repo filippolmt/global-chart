@@ -113,6 +113,7 @@ workloads:
     reloader: map
     secret: map
     service: {annotations: map, extraPorts: [map]}
+    extraServices: {"*": {annotations: map, ports: [map]}}
     startupProbe: map
     updateStrategy: {rollingUpdate: map}
     volumeClaimTemplates: [{labels: map}]
@@ -262,7 +263,8 @@ Called from validate.yaml. Emits nothing on success.
 {{/*
 The lists validateNullItems checks, each with the item fields it needs: a
 dotted path from the root of values (root), from every pod-spec owner (owner),
-or from a workload only (workload); `x[]` steps into every item of list x.
+or from a workload only (workload); `x[]` steps into every item of list x, `*`
+into every entry of a map of named entries.
 Every path must be a list of maps in valuesShape: the two answer different
 questions (a null field vs. a wrong type) over the same nodes, and
 `make null-sweep-preflight` (also run by `make null-sweep`) fails a path
@@ -283,19 +285,24 @@ owner:
 workload:
   volumeClaimTemplates: [name, size]
   service.extraPorts: [name, port, targetPort]
+  extraServices.*.ports: [name, port, targetPort]
   mountedConfigFiles.files: [name]
   mountedConfigFiles.bundles[].files: [name]
 {{- end }}
 
 {{/*
 rejectNullItems on the list at path (a list of keys, `x[]` stepping into every
-item of list x) under value. A missing or null node on the way is unset: it
+item of list x, `*` into every value of a map) under value. A missing or null node on the way is unset: it
 holds no list. Read only by validateNullItems.
 */}}
 {{- define "global-chart.rejectNullItemsAt" -}}
 {{- $args := . -}}
 {{- if not .path -}}
   {{- include "global-chart.rejectNullItems" (dict "list" .value "errCtx" .errCtx "required" .required) -}}
+{{- else if and (kindIs "map" .value) (eq (first .path) "*") -}}
+  {{- range $key, $item := .value -}}
+    {{- include "global-chart.rejectNullItemsAt" (dict "value" $item "path" (rest $args.path) "errCtx" (include "global-chart.childValuesPath" (list $args.errCtx $key)) "required" $args.required) -}}
+  {{- end -}}
 {{- else if kindIs "map" .value -}}
   {{- $key := trimSuffix "[]" (first .path) -}}
   {{- $ctx := include "global-chart.childValuesPath" (list .errCtx $key) -}}
@@ -323,10 +330,10 @@ another workload's mounted file does — two manifests, one name, neither
 invalid on its own.
 Note: the remaining per-workload resources (Service, SA, HPA, ScaledObject,
 PDB, NetworkPolicy) share the workload's own name, so the workload name
-check covers them. The one other name that can reach them is a StatefulSet's
-headless Service, a Service only: it goes in $svcNames with every rendered
-normal Service, so an entry named after it collides only when that entry
-renders a Service of its own (issue #222).
+check covers them. The other names that can reach them are a StatefulSet's
+headless Service and an extra Service, generated or fixed (issue #381), Services
+only: they go in $svcNames with every rendered normal Service, so an entry named
+after one collides only when that entry renders a Service of its own (issue #222).
 Called from validate.yaml.
 */}}
 {{- define "global-chart.validateNameCollisions" -}}
@@ -349,8 +356,8 @@ Called from validate.yaml.
     {{- /* A StatefulSet's headless Service, <name>-headless, is a name another
            entry's own name can reach. It clashes only with a Service, so it goes
            in $svcNames beside the normal Services, not in $deployNames. */ -}}
-    {{- if eq (include "global-chart.serviceEnabled" (default (dict) $deploy.service)) "true" -}}
-      {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" $depFullname "owner" (printf "%s.service" (include "global-chart.deploymentValuesPath" $name))) -}}
+    {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" .name "owner" (printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) .path)) -}}
     {{- end -}}
     {{- if include "global-chart.isStatefulSet" $deploy -}}
       {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" (include "global-chart.headlessServiceName" (dict "root" $root "deploymentName" $name)) "owner" (printf "%s (its headless Service)" (include "global-chart.deploymentValuesPath" $name))) -}}
@@ -731,7 +738,8 @@ let through. Two kinds of name are stricter, and only some releases render them:
 - a container name is a DNS-1123 label, so no dot. The fullname heads the
   container name of every enabled workload and of every root-level hook;
 - a Service name is a DNS-1035 label, so it also starts with a letter. The
-  fullname heads the name of every enabled workload's Service.
+  fullname heads the name of every enabled workload's Service, and of its extra
+  Services save those with a fixed name (issue #381).
 The constraint therefore depends on what the release renders — see
 docs/adr/0009-the-fullname-constraint-follows-what-the-release-renders.md. A
 cronjob-only release with a dotted name renders valid names today and keeps
@@ -741,14 +749,18 @@ the overrides. That also keeps helm-unittest's RELEASE-NAME default out of it.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateFullname" -}}
+{{- $root := . -}}
 {{- $fullname := include "global-chart.fullname" . -}}
 {{- $label := "" -}}
 {{- $service := "" -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
     {{- $label = include "global-chart.deploymentValuesPath" $name -}}
-    {{- if eq (include "global-chart.serviceEnabled" (default (dict) $deploy.service)) "true" -}}
-      {{- $service = include "global-chart.deploymentValuesPath" $name -}}
+    {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- if .generatedName -}}
+        {{- $service = include "global-chart.deploymentValuesPath" $name -}}
+        {{- if not .primary -}}{{- $service = printf "%s.%s" $service .path -}}{{- end -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -984,24 +996,23 @@ whether or not the container declares it.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateServiceTargetPorts" -}}
+{{- $root := . -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
-    {{- $svc := default (dict) $deploy.service -}}
-    {{- if eq (include "global-chart.serviceEnabled" $svc) "true" -}}
-      {{- $declared := dict -}}
-      {{- $errCtx := include "global-chart.deploymentValuesPath" $name -}}
-      {{- $svcCtx := dict "service" $svc -}}
-      {{- range (include "global-chart.containerPorts" $svcCtx | fromJsonArray) -}}
-        {{- $_ := set $declared .name true -}}
+    {{- $declared := dict -}}
+    {{- range (include "global-chart.containerPorts" $deploy | fromJsonArray) -}}
+      {{- $_ := set $declared .name true -}}
+    {{- end -}}
+    {{- $known := keys $declared | sortAlpha | join ", " -}}
+    {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- $spec := $service.spec -}}
+      {{- $errCtx := printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) $service.path -}}
+      {{- if and $service.primary (kindIs "string" $spec.targetPort) (not (hasKey $declared (toString $spec.targetPort))) -}}
+        {{- fail (printf "%s.targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Use the port number, or a name one of the declared ports carries." $errCtx $spec.targetPort $known) -}}
       {{- end -}}
-      {{- $known := keys $declared | sortAlpha | join ", " -}}
-      {{- $targetPort := (include "global-chart.servicePrimaryPort" $svcCtx | fromJson).targetPort -}}
-      {{- if and (hasKey $svc "targetPort") (kindIs "string" $svc.targetPort) (not (hasKey $declared $targetPort)) -}}
-        {{- fail (printf "%s.service.targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Use the port number, or a name one of the declared ports carries." (include "global-chart.deploymentValuesPath" $name) $targetPort $known) -}}
-      {{- end -}}
-      {{- range $i, $port := (default (list) $svc.extraPorts) -}}
+      {{- range $i, $port := (default (list) (index $spec $service.portsKey)) -}}
         {{- if and (kindIs "string" $port.targetPort) (not (hasKey $declared $port.targetPort)) -}}
-          {{- fail (printf "%s.service.extraPorts[%d].targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Give it the port number instead, and it will be declared on the container under this name." $errCtx $i $port.targetPort $known) -}}
+          {{- fail (printf "%s.%s[%d].targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Give it the port number instead, and it will be declared on the container under this name." $errCtx $service.portsKey $i $port.targetPort $known) -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}
@@ -1011,9 +1022,10 @@ Called from validate.yaml. Emits nothing on success.
 
 {{/*
 Validate the Service side of a workload's ports against what the API server
-rejects (issue #155): an extraPorts entry may not repeat a port name or a
-port+protocol pair of the primary port or of another entry, and may carry
-nodePort only on a NodePort or LoadBalancer Service.
+rejects (issue #155), on every Service workloadServices lists: a declared port
+may not repeat a port name or a port+protocol pair of another port of the same
+Service, and may carry nodePort only on a NodePort or LoadBalancer Service. The
+external-traffic fields are held to their Service types too (issue #381).
 
 A template fail, not the schema: the primary port's defaults live in
 servicePrimaryPort, an extra port's protocol in extraPortProtocol and the type
@@ -1024,37 +1036,70 @@ rendered.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateServicePorts" -}}
+{{- $root := . -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
-    {{- $svc := default (dict) $deploy.service -}}
-    {{- if eq (include "global-chart.serviceEnabled" $svc) "true" -}}
-      {{- $errCtx := include "global-chart.deploymentValuesPath" $name -}}
-      {{- $type := include "global-chart.serviceType" $svc -}}
+    {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- $spec := $service.spec -}}
+      {{- $errCtx := printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) $service.path -}}
+      {{- $external := list "NodePort" "LoadBalancer" -}}
+      {{- $typeCtx := dict "type" (include "global-chart.serviceType" $spec) "path" $service.path -}}
+      {{- /* isSet where the API server rejects the field once present, truthiness where "" or [] is unset to it */ -}}
+      {{- if eq (include "global-chart.isSet" (list $spec "externalTrafficPolicy")) "true" -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.externalTrafficPolicy" $errCtx) "field" "externalTrafficPolicy" "types" $external) $typeCtx) -}}
+      {{- end -}}
+      {{- if $spec.loadBalancerIP -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.loadBalancerIP" $errCtx) "field" "loadBalancerIP" "types" (list "LoadBalancer") "effect" "where it has no effect") $typeCtx) -}}
+      {{- end -}}
+      {{- if $spec.loadBalancerSourceRanges -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.loadBalancerSourceRanges" $errCtx) "field" "loadBalancerSourceRanges" "types" (list "LoadBalancer")) $typeCtx) -}}
+      {{- end -}}
       {{- $portNames := dict -}}
       {{- $portNumbers := dict -}}
-      {{- range (include "global-chart.servicePorts" (dict "service" $svc) | fromJsonArray) -}}
+      {{- range (include "global-chart.servicePorts" (dict (ternary "service" "extraService" $service.primary) $spec) | fromJsonArray) -}}
         {{- $number := printf "%s/%s" (include "global-chart.printScalar" .port) .protocol -}}
         {{- if lt (int .index) 0 -}}
           {{- $_ := set $portNames .name "service.portName" -}}
           {{- $_ := set $portNumbers $number "service.port" -}}
           {{- continue -}}
         {{- end -}}
-        {{- $owner := printf "extraPorts[%d]" (int .index) -}}
-        {{- $entry := index $svc.extraPorts (int .index) -}}
-        {{- if and (eq (include "global-chart.isSet" (list $entry "nodePort")) "true") (not (has $type (list "NodePort" "LoadBalancer"))) -}}
-          {{- fail (printf "%s.service.%s.nodePort: set on a %s Service, which the API server rejects: only a NodePort or LoadBalancer Service takes a nodePort. Drop nodePort, or set service.type." $errCtx $owner $type) -}}
+        {{- $owner := printf "%s[%d]" $service.portsKey (int .index) -}}
+        {{- if eq (include "global-chart.isSet" (list (index $spec $service.portsKey (int .index)) "nodePort")) "true" -}}
+          {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.%s.nodePort" $errCtx $owner) "field" "nodePort" "noun" "a nodePort" "types" $external) $typeCtx) -}}
         {{- end -}}
         {{- if hasKey $portNames .name -}}
-          {{- fail (printf "%s.service.%s.name: '%s' repeats the port name of %s. The API server rejects two Service ports with one name." $errCtx $owner .name (get $portNames .name)) -}}
+          {{- fail (printf "%s.%s.name: '%s' repeats the port name of %s. The API server rejects two Service ports with one name." $errCtx $owner .name (get $portNames .name)) -}}
         {{- end -}}
         {{- if hasKey $portNumbers $number -}}
-          {{- fail (printf "%s.service.%s.port: %s repeats the port and protocol of %s. The API server rejects two Service ports with one port and protocol." $errCtx $owner $number (get $portNumbers $number)) -}}
+          {{- fail (printf "%s.%s.port: %s repeats the port and protocol of %s. The API server rejects two Service ports with one port and protocol." $errCtx $owner $number (get $portNumbers $number)) -}}
         {{- end -}}
         {{- $_ := set $portNames .name $owner -}}
         {{- $_ := set $portNumbers $number $owner -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail when a Service field that is set sits on a type that does not take it
+(issues #155, #381): nodePort and externalTrafficPolicy want a NodePort or
+LoadBalancer Service, loadBalancerIP and loadBalancerSourceRanges a
+LoadBalancer one. The API server rejects the others and accepts loadBalancerIP
+anywhere, where it does nothing.
+Read only by validateServicePorts. Emits nothing on success.
+Params:
+  errCtx - values path of the field; leads the message
+  field  - the field; noun: how the message calls it, the field when unset
+  type   - the Service's type, from serviceType
+  types  - the types that take the field
+  path   - the Service's key under the workload, from workloadServices
+  effect - what the wrong type does with it; the API server's rejection when unset
+*/}}
+{{- define "global-chart.requireServiceType" -}}
+{{- if not (has .type .types) -}}
+  {{- $errCtx := required "requireServiceType: errCtx is required (the values path of the field)" .errCtx -}}
+  {{- fail (printf "%s: set on a %s Service, %s: only a %s Service takes %s. Drop %s, or set %s.type." $errCtx .type (default "which the API server rejects" .effect) (join " or " .types) (default .field .noun) .field .path) -}}
 {{- end -}}
 {{- end }}
 

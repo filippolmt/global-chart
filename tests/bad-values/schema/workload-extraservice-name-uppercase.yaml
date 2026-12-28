@@ -1,0 +1,11 @@
+# A fixed extra Service name is used verbatim, so it is held to a DNS-1035 label
+# (issue #381). This one has uppercase.
+# API rejects: "metadata.name: Invalid value: "Database""
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        name: Database
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
