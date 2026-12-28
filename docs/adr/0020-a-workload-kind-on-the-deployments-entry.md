@@ -19,6 +19,7 @@ It would also have carried its own rules on `strategy`, on replica owners and on
 retention annotations. The chart renders StatefulSets instead. ADR 0019 already
 admits them, since their pod spec goes through the same helpers. The values are
 designed for a DaemonSet as well, which comes later.
+*Amended by issue #215:* the DaemonSet is here, see *The DaemonSet* below.
 
 **`deployments.<name>.kind: Deployment | StatefulSet`, default `Deployment`.**
 The pod spec, the labels, the checksums, Reloader, the PDB, the NetworkPolicy
@@ -35,6 +36,9 @@ keys say *workload* too.
 `podManagementPolicy`, `volumeClaimTemplates` and
 `persistentVolumeClaimRetentionPolicy` are rejected on a Deployment. The
 rejection is an `if/then` on `kind`, with a backstop guard in the template.
+*Amended by issue #215:* a field may belong to two kinds. `updateStrategy` is a
+StatefulSet's and a DaemonSet's, with the `rollingUpdate` fields of each kind
+rejected on the other.
 
 **A StatefulSet name longer than 52 characters fails the render; it is not
 truncated.** The StatefulSet controller labels every pod
@@ -76,6 +80,40 @@ a GitOps controller.
 **Workload-scope jobs inherit from a StatefulSet as they do from a
 Deployment.** They do not inherit its claims, because a claim belongs to one
 pod.
+
+## The DaemonSet
+
+*Added by issue #215.* `kind: DaemonSet` renders one pod per eligible node
+through the same pod spec, labels, checksums and validation.
+
+**No replica owner.** The pod count follows the nodes, so there is no
+`spec.replicas`, no HPA and no ScaledObject: `replicaCount`, `autoscaling` and
+`keda` are rejected.
+
+**No PDB.** `kubectl drain` does not remove DaemonSet pods. A PDB on pods whose
+controller has no scale subresource supports only an integer `minAvailable`,
+which does not follow the number of nodes. Availability during a rollout
+belongs to `updateStrategy`.
+
+**The Service stays on by default, and there is no headless one.** A default
+that changes with the kind would be a surprise. An agent that serves no port
+sets `service.enabled: false`.
+
+**No `topologySpreadConstraints`.** The controller already binds each pod to
+one node, so a spread constraint cannot distribute the pods.
+
+**Exactly one of `maxUnavailable` and `maxSurge` is non-zero.** Kubernetes
+requires it and defaults them to 1 and 0, so `maxSurge` alone would be refused
+at apply. The render fails instead, asking for `maxUnavailable: 0`: writing
+that value for the user would hide a change of rollout behaviour.
+
+**The 52-character limit does not apply.** A DaemonSet's
+`controller-revision-hash` label holds only the hash.
+
+**`hostNetwork`, `hostPID` and `hostPort` are not available**, on any kind.
+They are a security decision of their own, outside issue #215. An agent that
+needs the host's network or PID namespace, as node exporters usually do, is not
+fully covered.
 
 ## Considered Options
 

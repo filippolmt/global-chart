@@ -8,7 +8,7 @@ your application pins (`global-chart-<version>`).
 ## What the chart is for
 
 One release runs one application: any number of `workloads.<name>` entries
-(each a Deployment, or a StatefulSet with `kind: StatefulSet`), each with its
+(each a Deployment, or by `kind` a StatefulSet or a DaemonSet), each with its
 own Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
 named `<fullname>-<name>` (`<release>-global-chart` unless the release name
 already contains `global-chart`, or `nameOverride` / `fullnameOverride` say
@@ -44,7 +44,24 @@ before the first install. Renaming a `workloads` key renames the workload
 too: the old one is deleted, a new one created. `nameOverride` set later
 renames it the same way, unless `fullnameOverride` keeps the name: then only
 the label changes, and the upgrade fails with `field is immutable`. Changing
-`kind` (Deployment ↔ StatefulSet) replaces the workload as well.
+`kind` (Deployment, StatefulSet, DaemonSet) replaces the workload as well.
+
+**`kind: DaemonSet` is for a pod per node**: a log collector, a metrics agent,
+a node cache. A service that needs several replicas is a Deployment, even when
+they should sit on different nodes.
+
+- The eligible nodes are chosen by `affinity.nodeAffinity` (or `nodeSelector`),
+  and `tolerations` admit the tainted ones. The pod count follows them:
+  `replicaCount`, `autoscaling`, `keda`, `pdb` and `topologySpreadConstraints`
+  are rejected.
+- Its Service, on by default, reaches a pod on any node, not the one on the
+  caller's node. An agent that serves no port sets `service.enabled: false`.
+- `updateStrategy.rollingUpdate` takes exactly one non-zero value between
+  `maxUnavailable` (default 1) and `maxSurge` (default 0): `maxSurge` needs
+  `maxUnavailable: 0` beside it.
+- Host network and host PID (`hostNetwork`, `hostPID`) are not available, nor
+  is `hostPort`: an agent that needs them, as node exporters usually do, does
+  not fit the chart.
 
 **Where a job lives decides what it inherits.** A hook or cronjob declared
 under `workloads.<name>.hooks` / `.cronJobs` (*workload scope*) inherits from
@@ -135,7 +152,8 @@ source. See *Environment source* in `GLOSSARY.md`.
 
 **One replica owner.** `autoscaling.enabled` (HPA) or `keda.enabled`, never
 both. Either one owns the count, and the workload renders no `spec.replicas`.
-Without an autoscaler, `replicaCount` defaults to 2.
+Without an autoscaler, `replicaCount` defaults to 2. A DaemonSet takes none of
+the three.
 
 **A policy on more than one workload is a `networkPolicies` entry.**
 `workloads.<name>.networkPolicy` selects that workload's pods alone. A default

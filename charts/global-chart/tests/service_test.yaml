@@ -369,6 +369,60 @@ tests:
           path: spec.ports[1].targetPort
           value: 9091
 
+  # ====== DaemonSet Service (issue #215, ADR 0020) ======
+  - it: should render a DaemonSet's Service by default, and no headless one
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-agent
+      - equal:
+          path: spec.type
+          value: ClusterIP
+
+  - it: should render a DaemonSet's extra Service beside its own, and no headless one
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices:
+            stun:
+              ports:
+                - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-agent-stun
+        documentIndex: 1
+      - notExists:
+          path: spec.clusterIP
+        documentIndex: 1
+
+  - it: should render no Service for a DaemonSet with service.enabled false
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          service:
+            enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
   # ====== StatefulSet headless Service (issue #211, ADR 0020) ======
   - it: should render the headless Service of a StatefulSet next to its normal Service
     release:

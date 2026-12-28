@@ -150,6 +150,7 @@ TEST_CASES := \
 	tests/keda.yaml:keda:keda \
 	tests/common-annotations.yaml:common-annotations:common-annotations \
 	tests/statefulset.yaml:statefulset:statefulset \
+	tests/daemonset.yaml:daemonset:daemonset \
 	docs/values-authors/examples/web.yaml:example-web:example-web \
 	docs/values-authors/examples/worker.yaml:example-worker:example-worker \
 	docs/values-authors/examples/cronjob.yaml:example-cronjob:example-cronjob \
@@ -574,7 +575,7 @@ kind-envoy-gateway: kind-cluster ## Install only the Envoy Gateway SecurityPolic
 		crd/securitypolicies.gateway.envoyproxy.io --timeout=60s >/dev/null
 	@echo "    SecurityPolicy CRD established"
 
-e2e-dryrun: kind-cluster kind-keda kind-eso kind-gateway-api kind-envoy-gateway ## Send every TEST_CASES scenario to the API server as a server-side dry run (routes, StatefulSets, every kind)
+e2e-dryrun: kind-cluster kind-keda kind-eso kind-gateway-api kind-envoy-gateway ## Send every TEST_CASES scenario to the API server as a server-side dry run (routes, StatefulSets, DaemonSets, every kind)
 	@# A server-side dry run runs the API server's whole validation, the CRDs'
 	@# OpenAPI schemas and CEL rules included, and persists nothing. It sees what
 	@# kubeconform cannot: the rules between fields (a StatefulSet's rollingUpdate
@@ -732,6 +733,16 @@ e2e: kind-cluster kind-keda kind-eso check-helm-floor e2e-dryrun bound-sweep api
 	[ "$$(kubectl -n $$ns exec $$sts-0 -- cat /data/marker)" = "e2e" ] \
 		|| { echo "FAIL: the file written on the claim did not survive the pod's replacement"; exit 1; }; \
 	echo "    StatefulSet ready behind its headless Service; its claim kept the data across a pod replacement"; \
+	ds=$$rel-$(GLOBAL_CHART_NAME)-agent; \
+	kubectl -n $$ns rollout status ds/$$ds --timeout=180s >/dev/null \
+		|| { echo "FAIL: DaemonSet 'agent' never became ready (issue #215)"; kubectl -n $$ns get ds,pod -o wide; exit 1; }; \
+	nodes=$$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort); \
+	ready=$$(kubectl -n $$ns get pod -l app.kubernetes.io/component=agent \
+		-o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+		| sed -n 's/ True$$//p' | sort); \
+	[ -n "$$nodes" ] && [ "$$ready" = "$$nodes" ] \
+		|| { echo "FAIL: DaemonSet 'agent' tolerates every taint, so it has one ready pod per node. Nodes: $$nodes. Ready pods on: $$ready"; exit 1; }; \
+	echo "    DaemonSet has exactly one ready pod on every node"; \
 	[ "$$(kubectl -n $$ns get scaledobject $$rel-$(GLOBAL_CHART_NAME)-worker -o jsonpath='{.spec.maxReplicaCount}')" = "10" ] \
 		|| { echo "FAIL: ScaledObject missing or maxReplicaCount not rendered"; exit 1; }; \
 	[ "$$(kubectl -n $$ns get scaledobject $$rel-$(GLOBAL_CHART_NAME)-worker -o jsonpath='{.spec.scaleTargetRef.name}')" = "$$rel-$(GLOBAL_CHART_NAME)-worker" ] \

@@ -1,0 +1,10 @@
+# updateStrategy.rollingUpdate.maxSurge on a StatefulSet, under --skip-schema-validation: the backstop guard in
+# workload.yaml names it (issue #215, ADR 0020).
+# Expected fail substring: "workloads.db.updateStrategy.rollingUpdate.maxSurge: a DaemonSet field, and this entry renders a StatefulSet. Drop it, or set kind: DaemonSet."
+workloads:
+  db:
+    kind: StatefulSet
+    image: nginx:1.25
+    updateStrategy:
+      rollingUpdate:
+        maxSurge: 1

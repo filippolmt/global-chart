@@ -1,0 +1,154 @@
+suite: workload kind DaemonSet (issue #215, ADR 0020)
+templates:
+  - templates/workload.yaml
+release:
+  name: rel
+set:
+  workloads:
+    agent:
+      kind: DaemonSet
+      image: "fluent-bit:3.2"
+tests:
+  - it: should render a DaemonSet with no replica count and no field of another kind
+    asserts:
+      - isKind:
+          of: DaemonSet
+      - isAPIVersion:
+          of: apps/v1
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-agent
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: agent
+      - notExists:
+          path: spec.replicas
+      - notExists:
+          path: spec.serviceName
+      - notExists:
+          path: spec.updateStrategy
+      - notExists:
+          path: spec.persistentVolumeClaimRetentionPolicy
+
+  - it: should place the pods with affinity, nodeSelector and tolerations
+    set:
+      workloads.agent:
+        nodeSelector:
+          kubernetes.io/os: linux
+        tolerations:
+          - operator: Exists
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - { key: gpu, operator: DoesNotExist }
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/os: linux
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - operator: Exists
+      - equal:
+          path: spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key
+          value: gpu
+
+  - it: should roll the pods on a configMap change and keep the revision history limit
+    set:
+      workloads.agent:
+        configMap:
+          LEVEL: info
+        revisionHistoryLimit: 3
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 3
+
+  - it: should render updateStrategy OnDelete
+    set:
+      workloads.agent.updateStrategy:
+        type: OnDelete
+    asserts:
+      - equal:
+          path: spec.updateStrategy
+          value:
+            type: OnDelete
+
+  - it: should render a rolling update that takes nodes down
+    set:
+      workloads.agent.updateStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: "10%"
+    asserts:
+      - equal:
+          path: spec.updateStrategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxUnavailable: 10%
+
+  - it: should render a rolling update that surges, maxUnavailable being 0
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxUnavailable: 0
+        maxSurge: 1
+    asserts:
+      - equal:
+          path: spec.updateStrategy
+          value:
+            rollingUpdate:
+              maxUnavailable: 0
+              maxSurge: 1
+
+  - it: should accept maxSurge 0 alone, maxUnavailable defaulting to 1
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxSurge: "0%"
+    asserts:
+      - equal:
+          path: spec.updateStrategy.rollingUpdate
+          value:
+            maxSurge: 0%
+
+  - it: should fail maxSurge alone, naming the default that blocks it
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxSurge: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.agent.updateStrategy.rollingUpdate.maxSurge: 1 needs maxUnavailable: 0. Kubernetes defaults maxUnavailable to 1, and takes exactly one of the two non-zero."
+
+  - it: should fail when maxUnavailable and maxSurge are both non-zero
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxUnavailable: 1
+        maxSurge: "25%"
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.agent.updateStrategy.rollingUpdate: maxUnavailable 1 and maxSurge 25% are both non-zero, and Kubernetes takes exactly one non-zero. Set one of them to 0."
+
+  - it: should fail when maxUnavailable and maxSurge are both zero, 0% included
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxUnavailable: "0%"
+        maxSurge: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.agent.updateStrategy.rollingUpdate: maxUnavailable 0% and maxSurge 0 are both zero, and Kubernetes takes exactly one non-zero. Raise one of them."
+
+  - it: should fail maxUnavailable 0 alone, maxSurge defaulting to 0
+    set:
+      workloads.agent.updateStrategy.rollingUpdate:
+        maxUnavailable: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.agent.updateStrategy.rollingUpdate: maxUnavailable 0 and maxSurge 0 are both zero, and Kubernetes takes exactly one non-zero. Raise one of them."

@@ -1,0 +1,15 @@
+# The fields a DaemonSet does not take, null: the schema forbids each key, and
+# under --skip-schema-validation each null is unset (issue #215, ADR 0020).
+workloads:
+  agent:
+    kind: DaemonSet
+    image: nginx:1.25
+    replicaCount: null
+    autoscaling: null
+    keda: null
+    strategy: null
+    podManagementPolicy: null
+    volumeClaimTemplates: null
+    persistentVolumeClaimRetentionPolicy: null
+    pdb: null
+    topologySpreadConstraints: null

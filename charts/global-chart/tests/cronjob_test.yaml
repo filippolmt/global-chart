@@ -2,6 +2,52 @@ suite: cronjob template tests
 templates:
   - templates/cronjob.yaml
 tests:
+  - it: should inherit from a DaemonSet as from any workload (issue #215)
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: { repository: myapp, tag: v2, pullPolicy: Always }
+          configMap:
+            LEVEL: info
+          serviceAccount:
+            create: false
+            name: agent-sa
+          nodeSelector:
+            kubernetes.io/os: linux
+          tolerations:
+            - operator: Exists
+          cronJobs:
+            backup:
+              schedule: "0 2 * * *"
+              command: ["true"]
+    documentSelector:
+      path: kind
+      value: CronJob
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: myapp:v2
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-global-chart-agent
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.serviceAccountName
+          value: agent-sa
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/os: linux
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.tolerations
+          value:
+            - operator: Exists
+
   - it: should inherit a StatefulSet image and its map policy
     set:
       workloads:

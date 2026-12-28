@@ -2,7 +2,7 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/global-chart)](https://artifacthub.io/packages/search?repo=global-chart)
 
-Reusable Helm chart providing configurable building blocks—Deployments, StatefulSets, Services, Ingress, Jobs, ExternalSecrets, and more—for broadly adaptable Kubernetes applications.
+Reusable Helm chart providing configurable building blocks—Deployments, StatefulSets, DaemonSets, Services, Ingress, Jobs, ExternalSecrets, and more—for broadly adaptable Kubernetes applications.
 The chart supports **multiple workloads** in a single release, each with independent configuration. CronJobs and Hooks can be defined at root level or inside workloads to inherit their configuration.
 
 ## Chart scope at a glance
@@ -11,6 +11,8 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Define multiple independent workloads under `workloads.*`. Each gets its own Service, ConfigMap, Secret, ServiceAccount, HPA, PDB, and NetworkPolicy.
 - **StatefulSets**
   `kind: StatefulSet` on a `workloads` entry renders a StatefulSet instead of a Deployment, with one claim per pod from `volumeClaimTemplates` and a headless governing Service (see [Stateful workloads](#stateful-workloads-kind-statefulset)). Everything else about the entry stays the same.
+- **DaemonSets**
+  `kind: DaemonSet` renders one pod per eligible node, for a log collector, a metrics agent or a node cache (see [One pod per node](#one-pod-per-node-kind-daemonset)).
 - **Workload primitives**
   Image can be a string (`nginx:1.25`) or a map (`repository/tag/digest`), held by the schema to the reference grammar the kubelet parses; `tag` is a string, so quote a numeric-looking one (`"1.20"`). Probes, resources, autoscaling (HPA), scheduling constraints, extra containers/init containers, pod recreation bumps, and ConfigMap/Secret `envFrom` are all configurable. `command`/`args` override the image entrypoint per workload, so one image can back several workloads (web, worker, …); they are never inherited by the workload's hooks/cronJobs.
 - **Networking**
@@ -38,7 +40,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
 - **Validation**
   JSON Schema Draft 2019-09 (`values.schema.json`) for input validation and IDE autocomplete. Name collision detection at render time, and a null `configMap` / `secret` value fails there, naming its values path.
 - **Out of scope**
-  The chart renders Deployments, StatefulSets, CronJobs and hook Jobs, and only what its schema and templates can validate. There is no free-form manifest field (`extraObjects`, `rawResources`): an object the chart cannot validate belongs in another chart or in the application's own manifests. Keep `--skip-schema-validation` out of CI; it is a one-off way out for a Kubernetes field the chart does not list yet. See [ADR 0019](docs/adr/0019-the-chart-renders-only-what-it-can-validate.md).
+  The chart renders Deployments, StatefulSets, DaemonSets, CronJobs and hook Jobs, and only what its schema and templates can validate. There is no free-form manifest field (`extraObjects`, `rawResources`): an object the chart cannot validate belongs in another chart or in the application's own manifests. Keep `--skip-schema-validation` out of CI; it is a one-off way out for a Kubernetes field the chart does not list yet. See [ADR 0019](docs/adr/0019-the-chart-renders-only-what-it-can-validate.md).
 
 ## Prerequisites
 
@@ -67,7 +69,7 @@ helm upgrade --install my-release global-chart/global-chart \
 
 ## Decide before the first install: the immutable selector
 
-A workload's `spec.selector` is immutable in Kubernetes, for a Deployment and a StatefulSet alike. This chart builds it
+A workload's `spec.selector` is immutable in Kubernetes, whatever the workload's kind. This chart builds it
 from three labels, and two of them are worth a decision *before* the release
 exists, because changing them later fails the upgrade:
 
@@ -101,7 +103,7 @@ the old workload and creates a new one.
 Adopting a workload that another chart already manages hits the same wall
 whenever the two selectors differ — no chart can adopt an arbitrary selector.
 
-Changing `kind` on an installed entry (`Deployment` ↔ `StatefulSet`) is not an
+Changing `kind` on an installed entry (`Deployment`, `StatefulSet`, `DaemonSet`) is not an
 edit either: the old workload is deleted and the new one created, and for a
 moment the pods of both match the same selector and the same Service. A
 StatefulSet adds its own immutable fields: `volumeClaimTemplates`,
@@ -173,9 +175,56 @@ workloads:
   pod carries `controller-revision-hash: <name>-<hash>`, and a label value
   holds 63. A longer name fails the render.
 - **Fields of one kind only.** `strategy` and `progressDeadlineSeconds` belong
-  to a Deployment; `updateStrategy`, `podManagementPolicy`,
-  `volumeClaimTemplates` and `persistentVolumeClaimRetentionPolicy` to a
-  StatefulSet. The schema rejects them on the other kind.
+  to a Deployment; `podManagementPolicy`, `volumeClaimTemplates` and
+  `persistentVolumeClaimRetentionPolicy` to a StatefulSet; `updateStrategy` to
+  a StatefulSet (`rollingUpdate.partition`) or a DaemonSet
+  (`rollingUpdate.maxUnavailable`, `maxSurge`). The schema rejects them on the
+  other kinds.
+
+## One pod per node: `kind: DaemonSet`
+
+A log collector, a metrics agent or a node cache runs once on every node. A
+`workloads` entry with `kind: DaemonSet` renders a DaemonSet; the rest of the
+entry (image, config, Service, NetworkPolicy, hooks and cronJobs) works as on
+a Deployment. See
+[ADR 0020](docs/adr/0020-a-workload-kind-on-the-deployments-entry.md).
+
+```yaml
+workloads:
+  logs:
+    kind: DaemonSet
+    image: fluent/fluent-bit:3.2.0
+    service:
+      enabled: false                  # an agent that serves no port
+    updateStrategy:
+      rollingUpdate:
+        maxUnavailable: "10%"
+    tolerations:
+      - operator: Exists              # tainted nodes too
+    volumeMounts:
+      - name: varlog
+        mountPath: /var/log
+        readOnly: true
+    volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+```
+
+- **Eligible nodes.** `nodeSelector`, `affinity.nodeAffinity` and
+  `tolerations` decide which nodes get a pod.
+- **The pod count follows the nodes.** `replicaCount`, `autoscaling`, `keda`,
+  `pdb` and `topologySpreadConstraints` are rejected: there is no count to
+  own, and `kubectl drain` does not evict DaemonSet pods.
+- **Rollout.** `updateStrategy.type` is `RollingUpdate` or `OnDelete`. Under
+  `rollingUpdate`, exactly one of `maxUnavailable` (default 1) and `maxSurge`
+  (default 0) is non-zero, a count or a percentage of the nodes. To start the
+  new pod before the old one stops, set `maxUnavailable: 0` beside `maxSurge`.
+- **The Service** is rendered by default and reaches a pod on any node, not
+  the caller's.
+- **No host namespaces.** `hostNetwork`, `hostPID` and `hostPort` are not
+  available, so an agent that needs them, as node exporters usually do, is not
+  fully covered.
 
 ## Example: Multi-workload with inherited hooks/cronJobs
 
@@ -873,6 +922,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `service-extra-ports.yaml`       | Service with extraPorts, and the container ports derived from them                        |
 | `common-annotations.yaml`        | `global.commonAnnotations` colliding with per-resource ones — catches a duplicate YAML key                |
 | `statefulset.yaml`               | StatefulSets with claim templates, headless Service, HPA and KEDA targets, a sidecar-mounted claim |
+| `daemonset.yaml`                 | DaemonSets: a log agent with a `hostPath` and no Service, a node cache updated by surge   |
 | `extra-services.yaml`            | HTTP by `httpRoute` and STUN by an extra LoadBalancer Service; a fixed name; a NodePort   |
 | `raw-workload.yaml`              | Workload with raw image string                                                            |
 | `name-collision.yaml`            | Name collision detection test                                                             |

@@ -1,8 +1,8 @@
 {{- /*
-The workload of every workloads entry, whatever its kind: a Deployment, or a
-StatefulSet with kind: StatefulSet (ADR 0020). The file is named after the
-values map it renders, like service.yaml and hpa.yaml, not after a Kubernetes
-kind; it changes name only together with the map (issue #215).
+The workload of every workloads entry, whatever its kind: a Deployment, a
+StatefulSet or a DaemonSet (ADR 0020). The file is named after the values map
+it renders, like service.yaml and hpa.yaml, not after a Kubernetes kind; it
+changes name only together with the map (issue #215).
 */ -}}
 {{- $root := . }}
 {{- range $name, $deploy := .Values.workloads }}
@@ -17,14 +17,34 @@ kind; it changes name only together with the map (issue #215).
 {{- $kind := include "global-chart.workloadKind" $deploy }}
 {{- $sts := include "global-chart.isStatefulSet" $deploy }}
 {{- /* Backstop guard: the schema's if/then on kind rejects these first; this is
-       the message under --skip-schema-validation (ADR 0020). */}}
-{{- $kindOnly := dict "Deployment" (list "strategy" "progressDeadlineSeconds") "StatefulSet" (list "updateStrategy" "podManagementPolicy" "volumeClaimTemplates" "persistentVolumeClaimRetentionPolicy") }}
-{{- range $owner, $fields := $kindOnly }}
-{{- if ne $owner $kind }}
-{{- range $fields }}
-{{- if eq (include "global-chart.isSet" (list $deploy .)) "true" }}
-{{- fail (printf "%s.%s: a %s field, and this entry renders a %s. Drop it, or set kind: %s." $errCtx . $owner $kind $owner) }}
+       the message under --skip-schema-validation (ADR 0020). One row per field
+       not every kind takes: its path, then the kinds that take it. A parent
+       comes before its children, so the fail names the parent. */}}
+{{- $kindOnly := list
+      (list "strategy" "Deployment")
+      (list "progressDeadlineSeconds" "Deployment")
+      (list "updateStrategy" "StatefulSet" "DaemonSet")
+      (list "updateStrategy.rollingUpdate.partition" "StatefulSet")
+      (list "updateStrategy.rollingUpdate.maxUnavailable" "DaemonSet")
+      (list "updateStrategy.rollingUpdate.maxSurge" "DaemonSet")
+      (list "podManagementPolicy" "StatefulSet")
+      (list "volumeClaimTemplates" "StatefulSet")
+      (list "persistentVolumeClaimRetentionPolicy" "StatefulSet")
+      (list "replicaCount" "Deployment" "StatefulSet")
+      (list "autoscaling" "Deployment" "StatefulSet")
+      (list "keda" "Deployment" "StatefulSet")
+      (list "pdb" "Deployment" "StatefulSet")
+      (list "topologySpreadConstraints" "Deployment" "StatefulSet") }}
+{{- range $row := $kindOnly }}
+{{- $kinds := rest $row }}
+{{- if not (has $kind $kinds) }}
+{{- $keys := splitList "." (first $row) }}
+{{- $parent := $deploy }}
+{{- range initial $keys }}
+{{- $parent = default (dict) (get $parent .) }}
 {{- end }}
+{{- if eq (include "global-chart.isSet" (list $parent (last $keys))) "true" }}
+{{- fail (printf "%s.%s: a %s field, and this entry renders a %s. Drop it, or set kind: %s." $errCtx (first $row) (join " or " $kinds) $kind (join " or " $kinds)) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -74,11 +94,33 @@ spec:
   {{- $updateType := eq (include "global-chart.isSet" (list $updateStrategy "type")) "true" }}
   {{- $rollingUpdateSet := eq (include "global-chart.isSet" (list $updateStrategy "rollingUpdate")) "true" }}
   {{- with $updateStrategy }}
-  {{- /* Backstop guard: the schema rejects it first. The API server accepts
-         rollingUpdate only with type RollingUpdate, an empty {} included:
-         isSet, not truthiness (issue #296). A null stays unset. */}}
+  {{- /* What the API server refuses in rollingUpdate, in one fail:
+         - set beside type OnDelete, an empty {} included: isSet, not truthiness
+           (issue #296). A null stays unset. The schema rejects it first;
+         - on a DaemonSet, maxUnavailable and maxSurge both zero or both
+           non-zero, "0%" counting as zero, an unset one taking its default. */}}
+  {{- $problem := "" }}
   {{- if and (eq (toString .type) "OnDelete") $rollingUpdateSet }}
-  {{- fail (printf "%s.updateStrategy.rollingUpdate: only allowed with type RollingUpdate, and the type is OnDelete. Drop rollingUpdate, or set type: RollingUpdate." $errCtx) }}
+  {{- $problem = ": only allowed with type RollingUpdate, and the type is OnDelete. Drop rollingUpdate, or set type: RollingUpdate." }}
+  {{- else if and .rollingUpdate (include "global-chart.isDaemonSet" $deploy) }}
+  {{- $counts := dict "maxUnavailable" "1" "maxSurge" "0" }}
+  {{- range $field := keys $counts | sortAlpha }}
+  {{- if hasKey $updateStrategy.rollingUpdate $field }}
+  {{- $_ := set $counts $field (include "global-chart.printScalar" (dict "value" (get $updateStrategy.rollingUpdate $field) "errCtx" (printf "%s.updateStrategy.rollingUpdate.%s" $errCtx $field))) }}
+  {{- end }}
+  {{- end }}
+  {{- $noUnavailable := has $counts.maxUnavailable (list "0" "0%") }}
+  {{- $noSurge := has $counts.maxSurge (list "0" "0%") }}
+  {{- if and $noUnavailable $noSurge }}
+  {{- $problem = printf ": maxUnavailable %s and maxSurge %s are both zero, and Kubernetes takes exactly one non-zero. Raise one of them." $counts.maxUnavailable $counts.maxSurge }}
+  {{- else if not (or $noUnavailable $noSurge (hasKey .rollingUpdate "maxUnavailable")) }}
+  {{- $problem = printf ".maxSurge: %s needs maxUnavailable: 0. Kubernetes defaults maxUnavailable to 1, and takes exactly one of the two non-zero." $counts.maxSurge }}
+  {{- else if not (or $noUnavailable $noSurge) }}
+  {{- $problem = printf ": maxUnavailable %s and maxSurge %s are both non-zero, and Kubernetes takes exactly one non-zero. Set one of them to 0." $counts.maxUnavailable $counts.maxSurge }}
+  {{- end }}
+  {{- end }}
+  {{- with $problem }}
+  {{- fail (printf "%s.updateStrategy.rollingUpdate%s" $errCtx .) }}
   {{- end }}
   {{- /* Rendering stays on truthiness: beside RollingUpdate, an empty {} is
          the API default, so it renders nothing. */}}
@@ -89,8 +131,10 @@ spec:
     {{- end }}
     {{- with .rollingUpdate }}
     rollingUpdate:
-      {{- if hasKey . "partition" }}
-      partition: {{ include "global-chart.printScalar" (dict "value" .partition "errCtx" (printf "%s.updateStrategy.rollingUpdate.partition" $errCtx)) }}
+      {{- range $field := list "partition" "maxUnavailable" "maxSurge" }}
+      {{- if hasKey $updateStrategy.rollingUpdate $field }}
+      {{ $field }}: {{ include "global-chart.printScalar" (dict "value" (get $updateStrategy.rollingUpdate $field) "errCtx" (printf "%s.updateStrategy.rollingUpdate.%s" $errCtx $field)) }}
+      {{- end }}
       {{- end }}
     {{- end }}
   {{- end }}
