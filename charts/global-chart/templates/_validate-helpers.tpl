@@ -103,7 +103,7 @@ workloads:
     keda: {annotations: map, triggers: [{authenticationRef: map}]}
     livenessProbe: map
     mountedConfigFiles: {files: [map], bundles: [{files: [map]}]}
-    networkPolicy: map
+    networkPolicy: {policyTypes: list}
     pdb: map
     persistentVolumeClaimRetentionPolicy: map
     podAnnotations: map
@@ -978,6 +978,26 @@ Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "err
         {{- end -}}
       {{- end -}}
     {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail on the rules of a direction a set policyTypes leaves out (issue #385):
+the API server accepts the policy and ignores them, so values that read as an
+allowlist leave that traffic open. Of a workload's networkPolicy and of a
+networkPolicies entry alike: errCtx is the values path of the policy itself.
+An empty list of rules holds none and passes; [{}] is one rule. An unset or
+empty policyTypes is the caller's: derived on a workload, a fail on an entry.
+Called from networkpolicy.yaml. Emits nothing on success.
+Usage: {{- include "global-chart.validateNetworkPolicyDirections" (dict "np" $np "errCtx" (printf "networkPolicies.%s" $key)) }}
+*/}}
+{{- define "global-chart.validateNetworkPolicyDirections" -}}
+{{- $np := .np -}}
+{{- $errCtx := .errCtx -}}
+{{- range $field, $type := dict "ingress" "Ingress" "egress" "Egress" -}}
+  {{- if and $np.policyTypes (index $np $field) (not (has $type $np.policyTypes)) -}}
+    {{- fail (printf "%s.%s: set, but policyTypes does not list %s, so Kubernetes ignores these rules. Add %s to policyTypes to enforce them, which blocks the %s traffic no rule allows, or drop them, which changes no traffic." $errCtx $field $type $type $field) -}}
   {{- end -}}
 {{- end -}}
 {{- end }}

@@ -160,9 +160,9 @@ the three.
 deny, or a policy on several workloads or on job pods, is an entry of the root
 map `networkPolicies`, with `podSelector` and `policyTypes` both required and no
 `enabled` flag. `podSelector: {}` also selects the pods of the namespace the
-release does not own. `policyTypes` lists every direction that has rules, or the
-render fails; a direction listed with no rules is denied. Three things break
-under a default deny:
+release does not own. `policyTypes`, on a workload's `networkPolicy` too when
+set, lists every direction that has rules, or the render fails; a direction
+listed with no rules is denied. Three things break under a default deny:
 
 - a `pre-upgrade` hook runs under the policies of the previous release, so with
   egress denied it needs an allow rule released before it. A `pre-install` hook

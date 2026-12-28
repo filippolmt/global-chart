@@ -518,7 +518,7 @@ tests:
           egress: [{ ports: [{ port: 443 }] }]
     asserts:
       - failedTemplate:
-          errorMessage: "networkPolicies.api.egress: set, but policyTypes does not list Egress, so Kubernetes would ignore these rules. Add Egress to policyTypes, or drop them."
+          errorMessage: "networkPolicies.api.egress: set, but policyTypes does not list Egress, so Kubernetes ignores these rules. Add Egress to policyTypes to enforce them, which blocks the egress traffic no rule allows, or drop them, which changes no traffic."
 
   - it: should fail when an entry has ingress rules without Ingress in policyTypes
     set:
@@ -529,7 +529,7 @@ tests:
           ingress: [{}]
     asserts:
       - failedTemplate:
-          errorMessage: "networkPolicies.api.ingress: set, but policyTypes does not list Ingress, so Kubernetes would ignore these rules. Add Ingress to policyTypes, or drop them."
+          errorMessage: "networkPolicies.api.ingress: set, but policyTypes does not list Ingress, so Kubernetes ignores these rules. Add Ingress to policyTypes to enforce them, which blocks the ingress traffic no rule allows, or drop them, which changes no traffic."
 
   - it: should accept an empty rule list of an unlisted direction, which holds no rule
     set:
@@ -553,7 +553,7 @@ tests:
       - failedTemplate:
           errorMessage: "networkPolicies.api.egress[0].ports[0].endPort: 8999 is below port 9000, which the API server rejects: the range ends at or after its first port."
 
-  - it: should keep accepting rules of an unlisted direction on a workload's networkPolicy
+  - it: should fail when a workload has egress rules without Egress in policyTypes
     set:
       workloads:
         main:
@@ -563,9 +563,87 @@ tests:
             policyTypes: [Ingress]
             egress: [{ ports: [{ port: 443 }] }]
     asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.egress: set, but policyTypes does not list Egress, so Kubernetes ignores these rules. Add Egress to policyTypes to enforce them, which blocks the egress traffic no rule allows, or drop them, which changes no traffic."
+
+  - it: should fail when a workload has ingress rules without Ingress in policyTypes
+    set:
+      workloads:
+        main:
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Egress]
+            ingress: [{}]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.ingress: set, but policyTypes does not list Ingress, so Kubernetes ignores these rules. Add Ingress to policyTypes to enforce them, which blocks the ingress traffic no rule allows, or drop them, which changes no traffic."
+
+  - it: should fail when a StatefulSet has rules of an unlisted direction
+    set:
+      workloads:
+        main:
+          kind: StatefulSet
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+            egress: [{}]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.egress: set, but policyTypes does not list Egress, so Kubernetes ignores these rules. Add Egress to policyTypes to enforce them, which blocks the egress traffic no rule allows, or drop them, which changes no traffic."
+
+  - it: should fail when a DaemonSet has rules of an unlisted direction
+    set:
+      workloads:
+        main:
+          kind: DaemonSet
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+            egress: [{}]
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.egress: set, but policyTypes does not list Egress, so Kubernetes ignores these rules. Add Egress to policyTypes to enforce them, which blocks the egress traffic no rule allows, or drop them, which changes no traffic."
+
+  - it: should accept an empty rule list of an unlisted direction on a workload
+    set:
+      workloads:
+        main:
+          image: nginx:1.25
+          networkPolicy: { enabled: true, policyTypes: [Ingress], egress: [] }
+    asserts:
       - equal:
           path: spec.policyTypes
           value: [Ingress]
-      - equal:
+      - notExists:
           path: spec.egress
-          value: [{ ports: [{ port: 443 }] }]
+
+  - it: should derive the policyTypes a workload leaves empty
+    set:
+      workloads:
+        main:
+          image: nginx:1.25
+          networkPolicy: { enabled: true, policyTypes: [], egress: [{}] }
+    asserts:
+      - equal:
+          path: spec.policyTypes
+          value: [Egress]
+
+  - it: should not check the direction of rules no policy renders
+    set:
+      workloads:
+        policy-off:
+          image: nginx:1.25
+          networkPolicy: { enabled: false, policyTypes: [Ingress], egress: [{}] }
+        policy-unset:
+          image: nginx:1.25
+          networkPolicy: { policyTypes: [Ingress], egress: [{}] }
+        workload-off:
+          enabled: false
+          image: nginx:1.25
+          networkPolicy: { enabled: true, policyTypes: [Ingress], egress: [{}] }
+    asserts:
+      - hasDocuments:
+          count: 0
