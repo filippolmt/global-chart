@@ -1174,7 +1174,7 @@
       ]
     },
     "updateStrategy": {
-      "description": "How a rollout replaces the pods of a StatefulSet or a DaemonSet. Closed: a small, fixed shape (ADR 0017), each rollingUpdate field on the kind that takes it. rollingUpdate is rejected with type OnDelete, as the API server does.",
+      "description": "How a rollout replaces the pods of a StatefulSet or a DaemonSet. Closed: a small, fixed shape (ADR 0017), each rollingUpdate field on the kind that takes it. maxUnavailable is left out on a StatefulSet: Kubernetes enables it by default only from 1.37, in beta, and an older cluster drops it without a word. rollingUpdate is rejected with type OnDelete, as the API server does.",
       "type": "object",
       "properties": {
         "type": { "description": "RollingUpdate replaces the pods, a StatefulSet's one at a time and highest ordinal first, a DaemonSet's node by node within maxUnavailable or maxSurge; OnDelete replaces a pod only when it is deleted. Unset, left out, and Kubernetes defaults to RollingUpdate.", "type": "string", "enum": ["RollingUpdate", "OnDelete"] },
@@ -1183,7 +1183,7 @@
           "type": "object",
           "properties": {
             "partition": { "description": "StatefulSet only: only the pods with an ordinal at or above it are updated.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
-            "maxUnavailable": { "description": "DaemonSet only: nodes that may be without a ready pod during the rollout. Kubernetes defaults to 1. The render fails unless exactly one of maxUnavailable and maxSurge is non-zero. Left out on a StatefulSet.", "$ref": "#/$defs/countOrPercent" },
+            "maxUnavailable": { "description": "DaemonSet only: nodes that may be without a ready pod during the rollout. Kubernetes defaults to 1. The render fails unless exactly one of maxUnavailable and maxSurge is non-zero.", "$ref": "#/$defs/countOrPercent" },
             "maxSurge": { "description": "DaemonSet only: nodes that may run the new pod beside the old one during the rollout. Kubernetes defaults to 0. A non-zero value needs maxUnavailable: 0.", "$ref": "#/$defs/countOrPercent" }
           },
           "additionalProperties": false

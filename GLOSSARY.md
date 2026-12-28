@@ -91,7 +91,7 @@ A chart check that rejects a value the schema already rejects, and that therefor
 _Avoid_: dead guard, redundant guard, duplicate check
 
 **Empty entry**:
-An entry of a values map of named resources (a workload, a hook, a CronJob, an ExternalSecret, a TriggerAuthentication) that says nothing: null, `{}`, or with every key null. It renders nothing, as the entry left out does, but it is not the entry left out: whatever references it fails, naming it as empty, where a reference to an entry left out names something that does not exist. A key whose value is itself an empty map is not null, so an entry holding one is not empty.
+An entry of a values map of named resources (a workload, an extra Service, a hook, a CronJob, an ExternalSecret, a TriggerAuthentication) that says nothing: null, `{}`, or with every key null. It renders nothing, as the entry left out does, but it is not the entry left out: whatever references it fails, naming it as empty, where a reference to an entry left out names something that does not exist. A key whose value is itself an empty map is not null, so an entry holding one is not empty. `networkPolicies` is the exception: there only null is empty, and `{}` or an entry of nulls fails for want of its required keys, because a policy that renders nothing leaves open the pods it was meant to close.
 _Avoid_: null entry, blank entry, entry of nulls (for the concept, not one of its forms)
 
 **Removed key**:
