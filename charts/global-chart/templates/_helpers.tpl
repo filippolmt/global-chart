@@ -290,8 +290,34 @@ root-level one, whose component is just "hook".
 Usage: {{ include "global-chart.hookLabelsWithComponent" (dict "root" $root "deploymentName" $deployName) }}
 */}}
 {{- define "global-chart.hookLabelsWithComponent" -}}
-{{- $component := "hook" -}}
-{{- with .deploymentName }}{{- $component = printf "%s-hook" . }}{{- end -}}
+{{- include "global-chart.jobLabelsWithComponent" (dict "root" .root "deploymentName" .deploymentName "role" "hook") -}}
+{{- end }}
+
+{{/*
+Labels of a CronJob's Job template and pod template, for both scopes: the hook
+set with the component `<workload>-cron`, or `cron` at root scope (issue #384).
+`app.kubernetes.io/name` and `app.kubernetes.io/instance` are dropped even when
+global.commonLabels sets them: every workload selector requires both, and with
+them the pods would match a workload whose key is `<workload>-cron` or `cron`,
+taking its Service's traffic and counting toward its PDB. Never the CronJob
+object's own labels, which at workload scope hold the workload's selector.
+Params: root, and deploymentName for a workload-scope cronjob.
+Usage: {{ include "global-chart.cronJobPodLabels" (dict "root" $root "deploymentName" $deployName) }}
+*/}}
+{{- define "global-chart.cronJobPodLabels" -}}
+{{- $labels := include "global-chart.jobLabelsWithComponent" (dict "root" .root "deploymentName" .deploymentName "role" "cron") | fromYaml -}}
+{{- toYaml (omit $labels "app.kubernetes.io/name" "app.kubernetes.io/instance") -}}
+{{- end }}
+
+{{/*
+The label rule hooks and cronjob pods share: the chart's labels without the
+selector labels, plus the component `<workload>-<role>`, or `<role>` at root
+scope. The schema caps a workload key at 58 characters, so a role has at most 4.
+Params: root · role (hook or cron) · deploymentName (workload scope only).
+*/}}
+{{- define "global-chart.jobLabelsWithComponent" -}}
+{{- $component := .role -}}
+{{- with .deploymentName }}{{- $component = printf "%s-%s" . $.role }}{{- end -}}
 {{- $owned := printf "%s\napp.kubernetes.io/component: %s" (include "global-chart.hookOwnedLabels" .root) $component -}}
 {{- include "global-chart.mergeLabels" (dict "root" .root "owned" $owned) -}}
 {{- end }}

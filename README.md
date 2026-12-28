@@ -33,6 +33,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Create Roles, ServiceAccounts, and RoleBindings for fine-grained access control.
 - **Global values**
   `global.imageRegistry`, `global.imagePullSecrets`, `global.commonLabels`, `global.commonAnnotations` apply across all resources.
+  - The Jobs and pods of a cronjob carry the chart's labels and `global.commonLabels`, with `app.kubernetes.io/component` set to `<workload>-cron`, or `cron` at root scope. They never carry `app.kubernetes.io/name` or `app.kubernetes.io/instance`, so no workload selector matches them. The labels do not say which release a pod belongs to: with two releases in one namespace, add a label of your own to `global.commonLabels`
 - **Validation**
   JSON Schema Draft 2019-09 (`values.schema.json`) for input validation and IDE autocomplete. Name collision detection at render time, and a null `configMap` / `secret` value fails there, naming its values path.
 - **Out of scope**

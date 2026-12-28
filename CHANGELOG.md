@@ -28,6 +28,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   accepts and ignores. A source range must be a CIDR. They are never copied onto
   a StatefulSet's headless Service.
 
+### Fixed
+
+- **The Jobs and pods of every CronJob carry the chart's labels and
+  `global.commonLabels`** (issue #384), at both scopes. Until now only the
+  CronJob object had labels. The component is `<workload>-cron` at workload
+  scope and `cron` at root scope. `app.kubernetes.io/name` and
+  `app.kubernetes.io/instance` are left out, even when `global.commonLabels`
+  sets them, so these pods match no workload's Service, PodDisruptionBudget or
+  NetworkPolicy. The labels of the CronJob object, of hooks and of workloads do
+  not change. **Action:** a NetworkPolicy, or any other selector, that matches
+  your common labels starts to include these pods: check the ones you wrote
+  outside the chart, and the selectors in `networkPolicy` rules, before
+  upgrading.
+
 ### Tests
 
 - New scenarios `tests/extra-services.yaml` and
