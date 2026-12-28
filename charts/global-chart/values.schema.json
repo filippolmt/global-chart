@@ -108,7 +108,7 @@
           "items": { "$ref": "#/$defs/imagePullSecret" }
         },
         "commonLabels": {
-          "description": "Labels added to metadata.labels of every resource, never to the selector labels. The chart's own app.kubernetes.io/* and helm.sh/chart labels win over them, and a per-resource label (podLabels) wins over both.",
+          "description": "Labels added to metadata.labels of every resource, never to the selector labels. The chart's own app.kubernetes.io/* and helm.sh/chart labels win over them, and a per-resource label (podLabels) wins over both. The Jobs and pods of a cronjob leave out app.kubernetes.io/name and app.kubernetes.io/instance, set here or not, so no workload selector matches them.",
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
@@ -705,7 +705,7 @@
       "additionalProperties": false
     },
     "deploymentName": {
-      "description": "Key of the workloads map. It lands raw in the 'app.kubernetes.io/component' label value, as part of the container name, and as '<key>-hook' when the workload has hooks: a DNS-1123 label, capped at 58 so that the '-hook' suffix fits. The cap holds even without hooks, so adding a hook later cannot invalidate a key that was valid.",
+      "description": "Key of the workloads map. It lands raw in the 'app.kubernetes.io/component' label value, as part of the container name, and as '<key>-hook' or '<key>-cron' when the workload has hooks or cronJobs: a DNS-1123 label, capped at 58 so that the suffix fits. The cap holds even without them, so adding a hook or a cronjob later cannot invalidate a key that was valid.",
       "$ref": "#/$defs/dns1123Label",
       "maxLength": 58
     },
