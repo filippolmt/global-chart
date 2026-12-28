@@ -196,6 +196,34 @@ tests:
       - matchRegexRaw:
           pattern: "Services:\\n  - db"
 
+  - it: should list the extra Services beside the workloads' own (issue #381)
+    set:
+      workloads:
+        relay:
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478 }] }
+    asserts:
+      - matchRegexRaw:
+          pattern: "Services:\\n  - relay\\n  - relay\\.extraServices\\.stun\\n"
+      - matchRegexRaw:
+          pattern: "Run 'helm test"
+
+  - it: should not suggest helm test when only extra Services render, on a DaemonSet
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          service: { enabled: false }
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478 }] }
+    asserts:
+      - matchRegexRaw:
+          pattern: "Services:\\n  - agent\\.extraServices\\.stun\\n"
+      - notMatchRegexRaw:
+          pattern: "Run 'helm test"
+
   - it: should list the networkPolicies entries beside the workloads' own policies (issue #382)
     set:
       workloads:

@@ -260,7 +260,8 @@ Usage: {{- include "global-chart.rejectNullItems" (dict "list" $hosts "errCtx" "
 {{/*
 The Kubernetes kind a workloads entry renders as (ADR 0020): its own kind, or
 Deployment. The one home of that default, read by workload.yaml, hpa.yaml,
-scaledobject.yaml and, through isStatefulSet, by service.yaml and the validators.
+scaledobject.yaml and, through isStatefulSet and isDaemonSet, by service.yaml,
+replicaFloor and the validators.
 Usage: {{ include "global-chart.workloadKind" $deploy }}
 Input: the workload map; every caller reads it after deploymentEnabled.
 */}}
@@ -928,7 +929,7 @@ Numbers come back float64: see the file header.
 The Services a workload renders for its clients, as a JSON list: the primary
 one unless service.enabled is false, then each extraServices entry that is not
 empty, in key order (issue #381). The single home of that enumeration, read by
-service.yaml, validateFullname, validateNameCollisions,
+service.yaml, NOTES.txt, validateFullname, validateNameCollisions,
 validateServiceTargetPorts and validateServicePorts. A StatefulSet's headless
 Service is not here: it is the workload's own plumbing, with none of the
 fields a client-facing Service takes (ADR 0020). The caller tests

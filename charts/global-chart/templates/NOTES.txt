@@ -15,11 +15,12 @@ Workloads created:
 {{- end }}
 
 {{- $svcList := list }}
+{{- $hasPrimary := false }}
 {{- range $name, $deploy := .Values.workloads }}
 {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" }}
-{{- $svc := default (dict) $deploy.service }}
-{{- if eq (include "global-chart.serviceEnabled" $svc) "true" }}
-{{- $svcList = append $svcList $name }}
+{{- range (include "global-chart.workloadServices" (dict "root" $ "deploymentName" $name "deploy" $deploy) | fromJsonArray) }}
+{{- $svcList = append $svcList (ternary $name (printf "%s.%s" $name .path) .primary) }}
+{{- $hasPrimary = or $hasPrimary .primary }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -123,7 +124,7 @@ NetworkPolicies:
 {{- end }}
 {{- end }}
 
-{{- if $svcList }}
+{{- if $hasPrimary }}
 Run 'helm test {{ .Release.Name }}' to verify connectivity.
 {{- end }}
 
