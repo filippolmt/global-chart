@@ -224,6 +224,23 @@ tests:
             app.kubernetes.io/instance: RELEASE-NAME
             app.kubernetes.io/component: db
 
+  - it: should select a DaemonSet workload's pods by their component label
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: agent
+
   # issue #271: endPort as the API server validates it
   - it: should render an endPort at or above a numeric port
     set:
@@ -268,6 +285,22 @@ tests:
       workloads:
         main:
           kind: StatefulSet
+          image: "nginx:1.25"
+          networkPolicy:
+            enabled: true
+            egress:
+              - ports:
+                  - port: http
+                    endPort: 8100
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.egress[0].ports[0].endPort: 8100 is set with the port 'http', a string, which the API server reads as a port name and rejects: a range starts at a numeric port. Set port to a number, or drop endPort."
+
+  - it: should fail when endPort is set with a named port, on a DaemonSet too
+    set:
+      workloads:
+        main:
+          kind: DaemonSet
           image: "nginx:1.25"
           networkPolicy:
             enabled: true

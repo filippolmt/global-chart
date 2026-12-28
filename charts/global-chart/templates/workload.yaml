@@ -100,23 +100,29 @@ spec:
   {{- if and (eq (toString .type) "OnDelete") $rollingUpdateSet }}
   {{- fail (printf "%s.updateStrategy.rollingUpdate: only allowed with type RollingUpdate, and the type is OnDelete. Drop rollingUpdate, or set type: RollingUpdate." $errCtx) }}
   {{- end }}
+  {{- /* The counts as printed, read by the checks below and by the render. */}}
+  {{- $rollingUpdate := default (dict) .rollingUpdate }}
+  {{- $counts := dict }}
+  {{- range $field := list "partition" "maxUnavailable" "maxSurge" }}
+  {{- if hasKey $rollingUpdate $field }}
+  {{- $_ := set $counts $field (include "global-chart.printScalar" (dict "value" (get $rollingUpdate $field) "errCtx" (printf "%s.updateStrategy.rollingUpdate.%s" $errCtx $field))) }}
+  {{- end }}
+  {{- end }}
   {{- /* On a DaemonSet the API server wants exactly one of maxUnavailable and
          maxSurge non-zero: "0%" is zero, an unset one takes its default. */}}
   {{- if and .rollingUpdate (include "global-chart.isDaemonSet" $deploy) }}
-  {{- $counts := dict "maxUnavailable" "1" "maxSurge" "0" }}
-  {{- range $field := keys $counts | sortAlpha }}
-  {{- if hasKey $updateStrategy.rollingUpdate $field }}
-  {{- $_ := set $counts $field (include "global-chart.printScalar" (dict "value" (get $updateStrategy.rollingUpdate $field) "errCtx" (printf "%s.updateStrategy.rollingUpdate.%s" $errCtx $field))) }}
-  {{- end }}
-  {{- end }}
   {{- $noUnavailable := has $counts.maxUnavailable (list "0" "0%") }}
-  {{- $noSurge := has $counts.maxSurge (list "0" "0%") }}
+  {{- $noSurge := or (not (hasKey $counts "maxSurge")) (has $counts.maxSurge (list "0" "0%")) }}
   {{- if and $noUnavailable $noSurge }}
+  {{- if not (hasKey $counts "maxSurge") }}
+  {{- /* not Breaking: kind: DaemonSet is new (issue #215) */}}
+  {{- fail (printf "%s.updateStrategy.rollingUpdate.maxUnavailable: %s needs a non-zero maxSurge. Kubernetes defaults maxSurge to 0, and takes exactly one of the two non-zero." $errCtx $counts.maxUnavailable) }}
+  {{- end }}
   {{- /* not Breaking: kind: DaemonSet is new (issue #215) */}}
   {{- fail (printf "%s.updateStrategy.rollingUpdate: maxUnavailable %s and maxSurge %s are both zero, and Kubernetes takes exactly one non-zero. Raise one of them." $errCtx $counts.maxUnavailable $counts.maxSurge) }}
   {{- end }}
   {{- if not (or $noUnavailable $noSurge) }}
-  {{- if not (hasKey .rollingUpdate "maxUnavailable") }}
+  {{- if not (hasKey $counts "maxUnavailable") }}
   {{- /* not Breaking: kind: DaemonSet is new (issue #215) */}}
   {{- fail (printf "%s.updateStrategy.rollingUpdate.maxSurge: %s needs maxUnavailable: 0. Kubernetes defaults maxUnavailable to 1, and takes exactly one of the two non-zero." $errCtx $counts.maxSurge) }}
   {{- end }}
@@ -134,8 +140,8 @@ spec:
     {{- with .rollingUpdate }}
     rollingUpdate:
       {{- range $field := list "partition" "maxUnavailable" "maxSurge" }}
-      {{- if hasKey $updateStrategy.rollingUpdate $field }}
-      {{ $field }}: {{ include "global-chart.printScalar" (dict "value" (get $updateStrategy.rollingUpdate $field) "errCtx" (printf "%s.updateStrategy.rollingUpdate.%s" $errCtx $field)) }}
+      {{- if hasKey $counts $field }}
+      {{ $field }}: {{ get $counts $field }}
       {{- end }}
       {{- end }}
     {{- end }}

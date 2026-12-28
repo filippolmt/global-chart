@@ -362,7 +362,7 @@
         "name": { "description": "Port name, on the Service and, for a numeric targetPort, on the container.", "$ref": "#/$defs/ianaSvcName" },
         "port": { "description": "Port the Service exposes.", "type": "integer", "minimum": 1, "maximum": 65535 },
         "targetPort": {
-          "description": "The pod port it forwards to: a number, declared on the container under the entry's name unless that number and protocol already are, or the name of a declared container port.",
+          "description": "The pod port it forwards to: a number, declared on the container under the entry's name unless that name, or that number and protocol, already is, or the name of a declared container port.",
           "anyOf": [{ "const": "" }, { "$ref": "#/$defs/portNumberOrName" }]
         },
         "protocol": {

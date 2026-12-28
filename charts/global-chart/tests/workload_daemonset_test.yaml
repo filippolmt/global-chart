@@ -145,10 +145,10 @@ tests:
       - failedTemplate:
           errorMessage: "workloads.agent.updateStrategy.rollingUpdate: maxUnavailable 0% and maxSurge 0 are both zero, and Kubernetes takes exactly one non-zero. Raise one of them."
 
-  - it: should fail maxUnavailable 0 alone, maxSurge defaulting to 0
+  - it: should fail maxUnavailable 0 alone, naming the default that blocks it
     set:
       workloads.agent.updateStrategy.rollingUpdate:
         maxUnavailable: 0
     asserts:
       - failedTemplate:
-          errorMessage: "workloads.agent.updateStrategy.rollingUpdate: maxUnavailable 0 and maxSurge 0 are both zero, and Kubernetes takes exactly one non-zero. Raise one of them."
+          errorMessage: "workloads.agent.updateStrategy.rollingUpdate.maxUnavailable: 0 needs a non-zero maxSurge. Kubernetes defaults maxSurge to 0, and takes exactly one of the two non-zero."

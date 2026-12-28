@@ -11,10 +11,7 @@
        aims at the normal Service (external-dns, a cloud load balancer), and on a
        headless one external-dns would publish the pod IPs under the same name. */ -}}
 {{- $primary := include "global-chart.servicePrimaryPort" (dict "service" $svc) | fromJson }}
-{{- $services := include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray }}
-{{- if include "global-chart.isStatefulSet" $deploy }}
-{{- $services = append $services (dict "name" (include "global-chart.headlessServiceName" $labelCtx) "headless" true "primary" true "portsKey" "extraPorts" "spec" $svc) }}
-{{- end }}
+{{- $services := include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy "withHeadless" true) | fromJsonArray }}
 {{- range $services }}
 {{- $headless := default false .headless }}
 {{- $spec := .spec }}

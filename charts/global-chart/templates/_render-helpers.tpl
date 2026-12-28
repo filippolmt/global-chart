@@ -933,14 +933,15 @@ empty, in key order (issue #381). The single home of that enumeration, read by
 service.yaml, NOTES.txt, validateFullname, validateNameCollisions,
 validateServiceTargetPorts and validateServicePorts. containerPorts is the one
 reader of extraServices that walks it itself: it declares the primary port of a
-disabled Service too (its header). A StatefulSet's headless
-Service is not here: it is the workload's own plumbing, with none of the
-fields a client-facing Service takes (ADR 0020). The caller tests
-deploymentEnabled.
+disabled Service too (its header). A StatefulSet's headless Service is listed,
+last, only with withHeadless, which service.yaml passes: it is the workload's
+own plumbing, with none of the fields a client-facing Service takes (ADR 0020).
+The caller tests deploymentEnabled.
 Each entry: name (rendered) · path (its key under the workload: "service",
 "extraServices.<key>") · primary · portsKey (the list its declared ports sit
 in: "extraPorts", "ports") · spec (its values map) · generatedName (false when
-the entry fixes its own name).
+the entry fixes its own name) · headless (true, on the headless one only, which
+has no path or generatedName).
 Usage: {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) }}
 Numbers come back float64: see the file header.
 */}}
@@ -958,6 +959,9 @@ Numbers come back float64: see the file header.
     {{- $name := include "global-chart.extraServiceName" (dict "root" $args.root "deploymentName" $args.deploymentName "key" $key "service" $extra) -}}
     {{- $out = append $out (dict "name" $name "path" $path "primary" false "portsKey" "ports" "spec" $extra "generatedName" (empty $extra.name)) -}}
   {{- end -}}
+{{- end -}}
+{{- if and .withHeadless (include "global-chart.isStatefulSet" .deploy) -}}
+  {{- $out = append $out (dict "name" (include "global-chart.headlessServiceName" .) "primary" true "portsKey" "extraPorts" "spec" $svc "headless" true) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end }}
