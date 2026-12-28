@@ -1,0 +1,9 @@
+# A podSelector whose nulls leave it empty (issue #382): an empty selector picks
+# every pod of the namespace, which only a literal {} asks for.
+# Expected fail substring: "networkPolicies.api.podSelector: empty once its nulls are dropped"
+networkPolicies:
+  api:
+    podSelector:
+      matchLabels: { app: null }
+      matchExpressions: null
+    policyTypes: [Ingress]

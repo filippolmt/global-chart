@@ -51,19 +51,27 @@ spec:
 {{- /* networkPolicies (issue #382): one policy per entry, on the pods its own
        podSelector picks. An entry present is a policy rendered, a null one is
        unset. The podSelector and policyTypes fails are backstop guards: the
-       schema rejects both first. The messages spell the root key out rather
-       than print a path from a variable: check-release.py reads there that no
-       values of the last release can reach them. */ -}}
+       schema rejects those values first. */ -}}
 {{- range $key, $np := .Values.networkPolicies }}
 {{- if not (kindIs "invalid" $np) }}
 {{- if ne (include "global-chart.isSet" (list $np "podSelector")) "true" }}
+  {{- /* not Breaking: networkPolicies is a new key (issue #382) */}}
   {{- fail (printf "networkPolicies.%s.podSelector: missing. Set the labels of the pods the policy applies to, or {} for every pod of the namespace." $key) }}
 {{- end }}
+{{- /* An empty selector picks every pod, so only one written empty renders
+       empty, never one its nulls emptied. */}}
+{{- $podSelector := include "global-chart.toYamlWithoutNulls" $np.podSelector }}
+{{- if and (ne $podSelector (toYaml $np.podSelector)) (not (compact (values (fromYaml $podSelector)))) }}
+  {{- /* not Breaking: networkPolicies is a new key (issue #382) */}}
+  {{- fail (printf "networkPolicies.%s.podSelector: empty once its nulls are dropped, and an empty selector picks every pod of the namespace. Set the labels, or {} to pick every pod." $key) }}
+{{- end }}
 {{- if not $np.policyTypes }}
+  {{- /* not Breaking: networkPolicies is a new key (issue #382) */}}
   {{- fail (printf "networkPolicies.%s.policyTypes: empty. List Ingress, Egress or both: the directions the policy restricts." $key) }}
 {{- end }}
 {{- range $field, $type := dict "ingress" "Ingress" "egress" "Egress" }}
 {{- if and (index $np $field) (not (has $type $np.policyTypes)) }}
+  {{- /* not Breaking: networkPolicies is a new key (issue #382) */}}
   {{- fail (printf "networkPolicies.%s.%s: set, but policyTypes does not list %s, so Kubernetes would ignore these rules. Add %s to policyTypes, or drop them." $key $field $type $type) }}
 {{- end }}
 {{- end }}
@@ -83,7 +91,7 @@ metadata:
 spec:
   {{- /* not passthroughYaml: it drops an empty map, and {} is a selector */}}
   podSelector:
-    {{- include "global-chart.toYamlWithoutNulls" $np.podSelector | nindent 4 }}
+    {{- $podSelector | nindent 4 }}
   policyTypes:
     {{- toYaml $np.policyTypes | nindent 4 }}
   {{- with include "global-chart.passthroughYaml" $np.ingress }}

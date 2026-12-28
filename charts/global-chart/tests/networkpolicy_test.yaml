@@ -435,6 +435,15 @@ tests:
           path: spec.egress
           value: [{}]
 
+  - it: should render a selector that keeps an empty matchLabels as written
+    set:
+      networkPolicies:
+        api: { podSelector: { matchLabels: {} }, policyTypes: [Ingress] }
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value: { matchLabels: {} }
+
   - it: should render one policy per networkPolicies entry, beside the workloads' own
     set:
       workloads:

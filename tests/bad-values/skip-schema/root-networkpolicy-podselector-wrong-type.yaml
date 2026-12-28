@@ -1,0 +1,6 @@
+# podSelector as a string: the template reads its keys (issue #382).
+# Expected fail substring: "networkPolicies.api.podSelector: a string, where the chart reads a map"
+networkPolicies:
+  api:
+    podSelector: web
+    policyTypes: [Ingress]

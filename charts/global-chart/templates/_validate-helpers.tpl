@@ -151,7 +151,7 @@ httpRoutes: {"*": *httpRoute}
     parentRefs: [map]
     rules: [{backendRefs: [{service: map}]}]
 {{- end }}
-networkPolicies: {"*": {annotations: map, policyTypes: list, ingress: list, egress: list}}
+networkPolicies: {"*": {annotations: map, podSelector: map, policyTypes: list, ingress: list, egress: list}}
 {{- end }}
 
 {{/*
