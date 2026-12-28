@@ -23,11 +23,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Changed
 
-- **Breaking: a DaemonSet's `rollingUpdate` whose `maxUnavailable` and
-  `maxSurge` are both zero or both non-zero fails the render** (issue #215),
-  naming `updateStrategy.rollingUpdate`, or `maxSurge` when it is set alone:
-  the API server refuses the object. It touches no values 5.2.0 accepted: its
-  schema rejected `kind: DaemonSet`.
 - Under `--skip-schema-validation`, the message for `updateStrategy` on a
   Deployment names both kinds that take it: *a StatefulSet or DaemonSet field*
   (issue #215).
@@ -51,13 +46,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - New scenario `tests/daemonset.yaml` (issue #215), and `make e2e` asserts one
   ready pod of a DaemonSet on every node. `lint-templates`' kind-fields rule
   reads the field table of all three kinds, nested fields included.
-
-### Migration guide from 5.2.0
-
-- A DaemonSet's `updateStrategy.rollingUpdate` needs exactly one non-zero value
-  between `maxUnavailable` (default 1) and `maxSurge` (default 0): set
-  `maxUnavailable: 0` beside `maxSurge`. No values that rendered with 5.2.0
-  need an action.
 
 ## [5.2.0] — 2026-12-22
 
