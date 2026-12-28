@@ -1,0 +1,13 @@
+# A named targetPort the container declares for another protocol: the API server
+# accepts the Service, and it has no endpoints (issue #381).
+# Expected fail substring: "workloads.relay.extraServices.alias.ports[0].targetPort: names the port 'stun', which the container declares as UDP, and this Service port is TCP"
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
+      alias:
+        ports:
+          - { name: alias, port: 3479, targetPort: stun }

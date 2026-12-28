@@ -42,7 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   generated one, verbatim, for clients that need an exact host. It renders with
   `service.enabled: false` too, its numeric `targetPort`s are declared on the
   container, and it is no backend of an Ingress or a route. The render fails on
-  a named `targetPort` nothing declares, a duplicate port, a `nodePort` on a
+  a named `targetPort` nothing declares or that is declared for another
+  protocol, a duplicate port, a `nodePort` on a
   ClusterIP Service and a name another Service of the release takes.
 - **`externalTrafficPolicy`, `loadBalancerIP` and `loadBalancerSourceRanges`**
   on `service` and on every extra Service (issue #381). The first needs a

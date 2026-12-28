@@ -774,7 +774,8 @@ Before denying traffic by default:
   hook runs under those of the previous release: when that release denies
   egress, a migration reaches neither DNS nor its database unless a policy
   already installed allows it. Release the allow rule before the hook that
-  needs it.
+  needs it. Do not take one green run as proof: some network plugins apply a
+  policy a moment after the pod starts, so a quick hook can get through.
 - **A default deny on ingress also blocks `helm test`**: its connection pod
   calls the first workload's Service, and needs a policy that lets it in. The
   pod carries the release's `app.kubernetes.io/name` and

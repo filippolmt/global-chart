@@ -1025,6 +1025,9 @@ misconfiguration Kubernetes accepts in silence: the Service is created, the pod
 is Ready, and the port simply has no endpoints. It surfaces at request time, far
 from its cause. Numbers need no check — a numeric targetPort reaches a pod port
 whether or not the container declares it.
+A name of the right port and the wrong protocol gets no endpoints either. Only
+extraServices are held to it (issue #381): on `service` the same values install
+with 5.2.0, so failing there waits for a major.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateServiceTargetPorts" -}}
@@ -1033,7 +1036,7 @@ Called from validate.yaml. Emits nothing on success.
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
     {{- $declared := dict -}}
     {{- range (include "global-chart.containerPorts" $deploy | fromJsonArray) -}}
-      {{- $_ := set $declared .name true -}}
+      {{- $_ := set $declared .name .protocol -}}
     {{- end -}}
     {{- $known := keys $declared | sortAlpha | join ", " -}}
     {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
@@ -1045,6 +1048,11 @@ Called from validate.yaml. Emits nothing on success.
       {{- range $i, $port := (default (list) (index $spec $service.portsKey)) -}}
         {{- if and (kindIs "string" $port.targetPort) (not (hasKey $declared $port.targetPort)) -}}
           {{- fail (printf "%s.%s[%d].targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Give it the port number instead, and it will be declared on the container under this name." $errCtx $service.portsKey $i $port.targetPort $known) -}}
+        {{- end -}}
+        {{- $protocol := include "global-chart.extraPortProtocol" $port -}}
+        {{- if and (not $service.primary) (kindIs "string" $port.targetPort) (ne $protocol (get $declared (toString $port.targetPort))) -}}
+          {{- /* not Breaking: extraServices is a new key (issue #381) */ -}}
+          {{- fail (printf "%s.%s[%d].targetPort: names the port '%s', which the container declares as %s, and this Service port is %s. Kubernetes matches a named port by protocol too, so it gets no endpoints. Set protocol: %s, or give the port number." $errCtx $service.portsKey $i $port.targetPort (get $declared $port.targetPort) $protocol (get $declared $port.targetPort)) -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}

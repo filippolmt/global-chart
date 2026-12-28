@@ -1698,6 +1698,45 @@ tests:
       - failedTemplate:
           errorPattern: "workloads\\.relay\\.extraServices\\.stun\\.ports\\[0\\]\\.targetPort: names the port 'turn'"
 
+  - it: should fail when an extra Service's targetPort names a port of another protocol, on a Deployment
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }] }
+            alias: { ports: [{ name: a, port: 1, targetPort: stun }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.alias\\.ports\\[0\\]\\.targetPort: names the port 'stun', which the container declares as UDP, and this Service port is TCP"
+
+  - it: should fail when an extra Service's targetPort names a port of another protocol, on a StatefulSet
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }] }
+            alias: { ports: [{ name: a, port: 1, targetPort: stun }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.alias\\.ports\\[0\\]\\.targetPort: names the port 'stun', which the container declares as UDP, and this Service port is TCP"
+
+  - it: should fail when an extra Service's targetPort names a port of another protocol, on a DaemonSet
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices:
+            stun: { ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }] }
+            alias: { ports: [{ name: a, port: 1, targetPort: stun }] }
+    asserts:
+      - failedTemplate:
+          errorPattern: "workloads\\.relay\\.extraServices\\.alias\\.ports\\[0\\]\\.targetPort: names the port 'stun', which the container declares as UDP, and this Service port is TCP"
+
   - it: should accept a targetPort another extra Service declares, and the primary port's name
     release:
       name: rel
