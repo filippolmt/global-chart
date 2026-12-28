@@ -620,8 +620,12 @@ kind-argocd: kind-cluster ## Install Argo CD (core) into the e2e kind cluster
 	@echo "==> Installing Argo CD $(ARGOCD_VERSION) (core)..."
 	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl create namespace $(ARGOCD_NAMESPACE) --dry-run=client -o yaml \
 		| KUBECONFIG=$(KIND_KUBECONFIG) kubectl apply -f - >/dev/null
-	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl apply -n $(ARGOCD_NAMESPACE) --server-side --force-conflicts \
-		-f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/core-install.yaml >/dev/null
+	@# public.ecr.aws answers CI runners 429 on the redis image: the same digest from another registry
+	@set -e; manifest=$$(curl -fsSL --retry 3 https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/core-install.yaml); \
+	printf '%s\n' "$$manifest" | grep -qF 'image: public.ecr.aws/docker/library/redis:' \
+		|| { echo "FAIL: Argo CD $(ARGOCD_VERSION): core-install.yaml has no public.ecr.aws redis image: update or drop the registry swap in kind-argocd"; exit 1; }; \
+	printf '%s\n' "$$manifest" | sed 's#image: public.ecr.aws/docker/library/redis:#image: mirror.gcr.io/library/redis:#' \
+		| KUBECONFIG=$(KIND_KUBECONFIG) kubectl apply -n $(ARGOCD_NAMESPACE) --server-side --force-conflicts -f - >/dev/null
 	@# kubectl says only "timed out": the pods, events and logs say why (a slow pull, a crash)
 	@export KUBECONFIG=$(KIND_KUBECONFIG); \
 	for w in statefulset/argocd-application-controller deploy/argocd-repo-server deploy/argocd-redis; do \
