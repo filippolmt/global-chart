@@ -33,6 +33,26 @@ container after the job key, so `helm template my.app … --set cronJobs.…`
 renders valid names today — a label rule everywhere would break it, for no
 invalid name prevented.
 
+*Amended by issue #381:* the digit check also covers a workload's extra Service,
+except one with a fixed `name`: nothing in that name comes from the fullname, and
+the schema holds it to a DNS-1035 label by itself.
+
+*Amended after issue #381:* a StatefulSet's headless Service is named after the
+fullname even with `service.enabled: false`, and the digit check ignored it. It
+now fails too, but only on a cluster that can never create the name. Kubernetes
+accepts a leading digit in a Service name under the feature gate
+`RelaxedServiceNameValidation`: alpha and off in 1.34, on by default from 1.36,
+locked on in 1.37 (`pkg/features/kube_features.go`). Such a release installs
+there today, so the check stops at 1.34, not at 1.36: the chart cannot see the
+gate, and on 1.34 and 1.35 without it the API server refuses the Service. It
+reads the version only when it is the cluster's. An offline render (`helm
+template`, `helm lint`) carries the version of the Helm binary's client library,
+1.33 with Helm 3.18, whatever cluster the manifests go to; the check knows it by
+the missing `apiregistration.k8s.io/v1`, which every API server serves. An
+offline render meant for an older cluster can ask for the check with
+`--kube-version` and `--api-versions apiregistration.k8s.io/v1`. The check on
+the other Services stays as it was, on every version.
+
 **Not a container name decoupled from the fullname.** It would remove the dot
 problem for containers at the root, but it renames the container of every
 Deployment, which is breaking for anyone who selects on it. Deferred to the next

@@ -8,11 +8,11 @@ your application pins (`global-chart-<version>`).
 ## What the chart is for
 
 One release runs one application: any number of `workloads.<name>` entries
-(each a Deployment, or a StatefulSet with `kind: StatefulSet`), each with its
-own Service, ServiceAccount, ConfigMap, Secret, HPA, PDB and NetworkPolicy,
-named `<fullname>-<name>` (`<release>-global-chart` unless the release name
-already contains `global-chart`, or `nameOverride` / `fullnameOverride` say
-otherwise). Around them: CronJobs and Helm hook
+(each a Deployment, or by `kind` a StatefulSet or a DaemonSet), each with its
+own Service, ServiceAccount, ConfigMap, Secret, NetworkPolicy and, except on a
+DaemonSet, HPA and PDB, named `<fullname>-<name>` (`<release>-global-chart`
+unless the release name already contains `global-chart`, or `nameOverride` /
+`fullnameOverride` say otherwise). Around them: CronJobs and Helm hook
 Jobs, ExternalSecrets, an Ingress, Gateway API routes or both, RBAC, KEDA.
 
 Every field is in `charts/global-chart/values.schema.json`, with its
@@ -32,6 +32,7 @@ Each one is a complete values file that `make lint-chart` renders in CI.
 | Scheduled job, in a workload and at the root | [`examples/cronjob.yaml`](examples/cronjob.yaml) |
 | Database migration before the new pods | [`examples/migration-hook.yaml`](examples/migration-hook.yaml) |
 | Secret from an external store, read by a workload and its hook | [`examples/externalsecret.yaml`](examples/externalsecret.yaml) |
+| HTTP through the Gateway, a UDP port (STUN) straight to the pod | [`examples/direct-udp.yaml`](examples/direct-udp.yaml) |
 
 ## Rules that are easy to get wrong
 
@@ -43,7 +44,24 @@ before the first install. Renaming a `workloads` key renames the workload
 too: the old one is deleted, a new one created. `nameOverride` set later
 renames it the same way, unless `fullnameOverride` keeps the name: then only
 the label changes, and the upgrade fails with `field is immutable`. Changing
-`kind` (Deployment ↔ StatefulSet) replaces the workload as well.
+`kind` (Deployment, StatefulSet, DaemonSet) replaces the workload as well.
+
+**`kind: DaemonSet` is for a pod per node**: a log collector, a metrics agent,
+a node cache. A service that needs several replicas is a Deployment, even when
+they should sit on different nodes.
+
+- The eligible nodes are chosen by `affinity.nodeAffinity` (or `nodeSelector`),
+  and `tolerations` admit the tainted ones. The pod count follows them:
+  `replicaCount`, `autoscaling`, `keda`, `pdb` and `topologySpreadConstraints`
+  are rejected.
+- Its Service, on by default, reaches a pod on any node, not the one on the
+  caller's node. An agent that serves no port sets `service.enabled: false`.
+- `updateStrategy.rollingUpdate` takes exactly one non-zero value between
+  `maxUnavailable` (default 1) and `maxSurge` (default 0): `maxSurge` needs
+  `maxUnavailable: 0` beside it.
+- Host network and host PID (`hostNetwork`, `hostPID`) are not available, nor
+  is `hostPort`: an agent that needs them, as node exporters usually do, does
+  not fit the chart.
 
 **Where a job lives decides what it inherits.** A hook or cronjob declared
 under `workloads.<name>.hooks` / `.cronJobs` (*workload scope*) inherits from
@@ -134,7 +152,47 @@ source. See *Environment source* in `GLOSSARY.md`.
 
 **One replica owner.** `autoscaling.enabled` (HPA) or `keda.enabled`, never
 both. Either one owns the count, and the workload renders no `spec.replicas`.
-Without an autoscaler, `replicaCount` defaults to 2.
+Without an autoscaler, `replicaCount` defaults to 2. A DaemonSet takes none of
+the three.
+
+**A policy on more than one workload is a `networkPolicies` entry.**
+`workloads.<name>.networkPolicy` selects that workload's pods alone. A default
+deny, or a policy on several workloads or on job pods, is an entry of the root
+map `networkPolicies`, with `podSelector` and `policyTypes` both required and no
+`enabled` flag. `podSelector: {}` also selects the pods of the namespace the
+release does not own. `policyTypes` lists every direction that has rules, or the
+render fails; a direction listed with no rules is denied. Three things break
+under a default deny:
+
+- a `pre-upgrade` hook runs under the policies of the previous release, so with
+  egress denied it needs an allow rule released before it. A `pre-install` hook
+  runs before the release's policies exist;
+- the `helm test` connection pod, when ingress is denied and no policy allows it;
+- DNS, when egress is denied: allow port 53, UDP and TCP.
+
+**A UDP port goes through `udpRoutes` or an extra Service, depending on who
+must see the client.** Gateway API does not say whether a UDPRoute backend sees
+the client's address: it is up to the controller. Use `udpRoutes`, on a
+`service.extraPorts` entry, when the protocol does not care, or when your
+controller keeps both the client's IP and its port. Use
+`extraServices.<key>` with `type: LoadBalancer` when the protocol needs them
+and the controller proxies UDP, as Envoy Gateway does: STUN answers with the
+address it sees, and behind a proxy that is the proxy's. Keep HTTP on the
+primary ClusterIP Service: `service.type: LoadBalancer` would make every port
+of the workload public, HTTP included.
+
+Such a Service sets `externalTrafficPolicy: Local`. With `Cluster`, the
+Kubernetes default, any node may forward the packet to a pod elsewhere, and the
+pod sees that node's address and another port. With `Local` a node without a
+ready pod drops the traffic, so the load balancer must health-check the nodes.
+`loadBalancerIP` is deprecated by Kubernetes since 1.24 and depends on the
+provider: check whether yours wants an annotation instead.
+
+**An extra Service is named `<workload fullname>-<key>`, or by its `name`.**
+Set `name` only for a client that needs an exact host: it is used verbatim, so
+two releases in one namespace cannot both use it, and the chart cannot see a
+clash with a Service outside the release. An extra Service renders with
+`service.enabled: false` too, and is never the backend of an Ingress or a route.
 
 **No free-form manifest field.** There is no `extraObjects`, `rawResources`
 or similar, and none will be added ([ADR 0019](../adr/0019-the-chart-renders-only-what-it-can-validate.md)).

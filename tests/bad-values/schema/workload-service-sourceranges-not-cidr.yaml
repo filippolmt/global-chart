@@ -1,0 +1,9 @@
+# An address without its prefix length is not a CIDR (issue #381). The API server
+# rejects it on the primary Service and on an extra one alike.
+# API rejects: "spec.LoadBalancerSourceRanges[0]: Invalid value: "198.51.100.7""
+workloads:
+  relay:
+    image: nginx:1.25
+    service:
+      type: LoadBalancer
+      loadBalancerSourceRanges: [198.51.100.7]

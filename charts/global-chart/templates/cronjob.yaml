@@ -38,21 +38,25 @@ metadata:
 spec:
   {{- include "global-chart.cronJobSpecFields" (dict "job" $job "errCtx" $errCtx) | nindent 2 }}
   jobTemplate:
-    {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
     metadata:
+      labels:
+        {{- include "global-chart.cronJobPodLabels" (dict "root" $root) | nindent 8 }}
+      {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
       annotations:
         {{- . | nindent 8 }}
-    {{- end }}
+      {{- end }}
     spec:
       {{- with (include "global-chart.jobSpecVerbatimFields" (dict "job" $job "kind" "cronjob" "errCtx" $errCtx "containerName" $name)) }}
       {{- . | nindent 6 }}
       {{- end }}
       template:
-        {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
         metadata:
+          labels:
+            {{- include "global-chart.cronJobPodLabels" (dict "root" $root) | nindent 12 }}
+          {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
           annotations:
             {{- . | nindent 12 }}
-        {{- end }}
+          {{- end }}
         spec:
           {{- $ctx := dict "root" $root "job" $job "saName" $saName "containerName" $name "kind" "cronjob" "errCtx" $errCtx }}
           {{- include "global-chart.jobPodSpec" $ctx | trimPrefix "\n" | nindent 10 }}
@@ -97,21 +101,25 @@ metadata:
 spec:
   {{- include "global-chart.cronJobSpecFields" (dict "job" $job "errCtx" $errCtx) | nindent 2 }}
   jobTemplate:
-    {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
     metadata:
+      labels:
+        {{- include "global-chart.cronJobPodLabels" (dict "root" $root "deploymentName" $deployName) | nindent 8 }}
+      {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
       annotations:
         {{- . | nindent 8 }}
-    {{- end }}
+      {{- end }}
     spec:
       {{- with (include "global-chart.jobSpecVerbatimFields" (dict "job" $job "kind" "cronjob" "errCtx" $errCtx "containerName" $name)) }}
       {{- . | nindent 6 }}
       {{- end }}
       template:
-        {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
         metadata:
+          labels:
+            {{- include "global-chart.cronJobPodLabels" (dict "root" $root "deploymentName" $deployName) | nindent 12 }}
+          {{- with (include "global-chart.renderAnnotations" (dict "root" $root)) }}
           annotations:
             {{- . | nindent 12 }}
-        {{- end }}
+          {{- end }}
         spec:
           {{- $ctx := dict "root" $root "job" $job "deploy" $deploy "saName" $saName "containerName" $name "configMapRef" $deployFullname "secretRef" $deployFullname "kind" "cronjob" "deployName" $deployName "errCtx" $errCtx }}
           {{- include "global-chart.jobPodSpec" $ctx | trimPrefix "\n" | nindent 10 }}

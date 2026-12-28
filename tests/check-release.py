@@ -17,6 +17,11 @@ need a `- **Breaking: …**` entry there, and a Breaking entry needs its
 calls are read with lint-templates.py's patterns, comments left out, and the
 FAIL lists the messages that are not at the tag. Right after a release PR
 merges, the tag lands when CI's release job finishes.
+A fail that no values the last release accepted can reach is not Breaking, and
+no pattern can tell: the comment directly before it says so, `not Breaking:
+<reason>`, the reason naming what is new (a key, a kind). A fail so marked and
+not at the tag is not counted. A marker with no reason, or not directly before a
+fail, is a FAIL. Whether the reason is true is the review's call.
 shortcut: the trigger is the net count, and any Breaking entry satisfies it, so
 a change that adds one fail and drops another passes, as does a new fail beside
 an unrelated Breaking entry; tie each new message to an entry if a Breaking
@@ -142,19 +147,49 @@ def fail_calls(texts):
     return out
 
 
-def breaking_problems(changelog, fails_at_release, fails_now):
+NOT_BREAKING = re.compile(r"\{\{-?\s*/\*\s*not Breaking\b(?::\s*(.*?))?\s*\*/", re.S)
+ACTION = re.compile(r"\s*\{\{-?\s*")
+
+
+def not_breaking(texts):
+    """texts: {where: template text}. (the messages of the fails marked `not Breaking: <reason>`, as
+    fail_calls reads them; the problems of the markers that mark none)."""
+    marked, out = [], []
+    for where, text in texts.items():
+        for comment in lint_templates.COMMENT.finditer(text):
+            m = NOT_BREAKING.match(comment.group(0))
+            if not m:
+                continue
+            at = f"{where}:{lint_templates.lineno(text, comment.start())}: a `not Breaking` comment"
+            action = ACTION.match(text, comment.end())
+            call = action and (lint_templates.FAIL.match(text, action.end())
+                               or lint_templates.FAIL_ANY.match(text, action.end()))
+            if not m.group(1):
+                out.append(f"{at} without `: <reason>`: say why no values the last release accepted reach the fail")
+            elif not call:
+                out.append(f"{at} not directly before a fail: it marks the one right after it, and nothing else")
+            else:
+                marked.append(call.group(call.lastindex))
+    return marked, out
+
+
+def breaking_problems(changelog, fails_at_release, fails_now, marked=()):
+    """marked: the messages not_breaking read, which count only once they are at the release."""
     secs = sections(changelog)
     if secs[0][0] != "Unreleased" or len(secs) < 2:
         return []
     body, last = secs[0][1], secs[1][0]
     breaking = re.search(r"^- \*\*Breaking\b", body, re.M)
     out = []
-    if len(fails_now) > len(fails_at_release) and not breaking:
-        new = collections.Counter(fails_now) - collections.Counter(fails_at_release)
-        out.append(f"CHANGELOG.md: the templates call fail {len(fails_now) - len(fails_at_release)} more "
+    new = collections.Counter(fails_now) - collections.Counter(fails_at_release)
+    exempt = new & collections.Counter(marked)
+    more = len(fails_now) - sum(exempt.values()) - len(fails_at_release)
+    if more > 0 and not breaking:
+        out.append(f"CHANGELOG.md: the templates call fail {more} more "
                    f"time(s) than at {last}, and [Unreleased] has no `- **Breaking: …**` entry: a new fail is "
-                   f"Breaking (CODING_STANDARDS.md, the deprecation rule). Not at {last}: "
-                   + "; ".join(f'"{m[:100]}"' for m in new.elements()))
+                   f"Breaking (CODING_STANDARDS.md, the deprecation rule), unless no values {last} accepted reach it and "
+                   f"the comment right before it says why, `not Breaking: <reason>`. Not at {last}: "
+                   + "; ".join(f'"{m[:100]}"' for m in (new - exempt).elements()))
     if breaking and not re.search(rf"^### Migration guide from {re.escape(last)}[ \t]*$", body, re.M):
         out.append(f"CHANGELOG.md: [Unreleased] has a Breaking entry and no `### Migration guide from {last}`")
     return out
@@ -221,8 +256,11 @@ def unmarked_breaking(changelog, chart_file):
     secs = sections(changelog)
     if secs[0][0] != "Unreleased" or len(secs) < 2:
         return []
-    now = [p.read_text() for p in sorted((chart_file.parent / "templates").rglob("*")) if p.is_file()]
-    return breaking_problems(changelog, fail_calls(release_templates(chart_file, secs[1][0])), fail_calls(now))
+    chart = chart_file.parent
+    now = {str(p.relative_to(chart)): p.read_text() for p in sorted((chart / "templates").rglob("*")) if p.is_file()}
+    marked, bad_markers = not_breaking(now)
+    return bad_markers + breaking_problems(changelog, fail_calls(release_templates(chart_file, secs[1][0])),
+                                           fail_calls(now.values()), marked)
 
 
 BC_BREAK = re.compile(r"^# BC break: (\S+)$", re.M)
@@ -310,6 +348,23 @@ def self_test():
     found = breaking_problems(log(unreleased, r120), ["a"], ["a", "b: new"])
     assert found and '"b: new"' in found[0], f"a new fail with no Breaking entry, named: {found}"
     assert breaking_problems(breaking, ["a"], ["a", "b"]) == []
+    assert breaking_problems(log(unreleased, r120), ["a"], ["a", "b"], ["b"]) == [], "a new fail marked not Breaking"
+    found = breaking_problems(log(unreleased, r120), ["a"], ["a", "b", "c"], ["b"])
+    assert found and '"c"' in found[0] and '"b"' not in found[0], f"an unmarked fail beside a marked one: {found}"
+    assert breaking_problems(log(unreleased, r120), ["a", "b"], ["a", "b", "c"], ["b"]), \
+        "a marked fail the release has hides a new one"
+    assert breaking_problems(log(unreleased, r120), ["a", "b"], ["a", "b"], ["b"]) == [], "a marker kept after its release"
+    for text, marks, bad in (
+            ('{{- /* not Breaking: k is new */}}\n  {{- fail (printf "%s.k: d" $x) }}{{ fail "e: f" }}', ["%s.k: d"], ""),
+            ('{{- /* not Breaking: k\n  is new */ -}}\n{{- fail $m -}}', ["$m"], ""),
+            ('{{/* a comment, not Breaking: x */}}{{ fail "a: b" }}', [], ""),
+            ('{{/* not Breaking */}}{{ fail "a: b" }}', [], "t:1: a `not Breaking` comment without"),
+            ('\n{{/* not Breaking:  */}}{{ fail "a: b" }}', [], "t:2: a `not Breaking` comment without"),
+            ('{{/* not Breaking: r */}}{{ if .x }}{{ fail "a: b" }}{{ end }}', [], "not directly before a fail"),
+            ('{{/* not Breaking: r */}}\nkind: x\n{{ fail "a: b" }}', [], "not directly before a fail"),
+            ('{{/* not Breaking: r */}}', [], "not directly before a fail")):
+        got, found = not_breaking({"t": text})
+        assert got == marks and bool(found) == bool(bad) and bad in "".join(found), f"{text!r}: {got}, {found}"
     assert breaking_problems(breaking.replace("from 1.2.0", "from 1.1.0"), [], []), "a guide from another release"
     assert breaking_problems(log(r120, r110), [], ["b"]) == [], "a release PR is not checked"
     assert fail_calls(['{{- fail "a: b" }}{{/* fail "c" */}}', '{{ fail (printf "%s: d" $x) }} {{ fail $m }}']) == \
@@ -367,7 +422,7 @@ def main(argv):
             for p in found:
                 print(f"          - {p}")
             sys.exit(1)
-    print(f"    OK: Chart.yaml and CHANGELOG.md agree on {chart_version(chart).group(1)}, every new fail is Breaking, the change since {base} is logged")
+    print(f"    OK: Chart.yaml and CHANGELOG.md agree on {chart_version(chart).group(1)}, every new fail is Breaking or marked as not, the change since {base} is logged")
 
 
 if __name__ == "__main__":

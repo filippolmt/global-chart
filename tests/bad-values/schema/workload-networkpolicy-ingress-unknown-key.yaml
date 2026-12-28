@@ -1,4 +1,4 @@
-# covers: networkPolicy/properties/ingress/items
+# covers: networkPolicyIngressRule
 # An unknown key in an ingress rule (typo of from). Dropped, the rule has no
 # peer and admits traffic from everywhere on its ports.
 # API rejects: "unknown field "spec.ingress[0].form""

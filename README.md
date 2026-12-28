@@ -2,21 +2,24 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/global-chart)](https://artifacthub.io/packages/search?repo=global-chart)
 
-Reusable Helm chart providing configurable building blocks—Deployments, StatefulSets, Services, Ingress, Jobs, ExternalSecrets, and more—for broadly adaptable Kubernetes applications.
+Reusable Helm chart providing configurable building blocks—Deployments, StatefulSets, DaemonSets, Services, Ingress, Jobs, ExternalSecrets, and more—for broadly adaptable Kubernetes applications.
 The chart supports **multiple workloads** in a single release, each with independent configuration. CronJobs and Hooks can be defined at root level or inside workloads to inherit their configuration.
 
 ## Chart scope at a glance
 
 - **Multi-workload support**
-  Define multiple independent workloads under `workloads.*`. Each gets its own Service, ConfigMap, Secret, ServiceAccount, HPA, PDB, and NetworkPolicy.
+  Define multiple independent workloads under `workloads.*`. Each gets its own Service, ConfigMap, Secret, ServiceAccount, NetworkPolicy and, except a DaemonSet, HPA and PDB.
 - **StatefulSets**
   `kind: StatefulSet` on a `workloads` entry renders a StatefulSet instead of a Deployment, with one claim per pod from `volumeClaimTemplates` and a headless governing Service (see [Stateful workloads](#stateful-workloads-kind-statefulset)). Everything else about the entry stays the same.
+- **DaemonSets**
+  `kind: DaemonSet` renders one pod per eligible node, for a log collector, a metrics agent or a node cache (see [One pod per node](#one-pod-per-node-kind-daemonset)).
 - **Workload primitives**
   Image can be a string (`nginx:1.25`) or a map (`repository/tag/digest`), held by the schema to the reference grammar the kubelet parses; `tag` is a string, so quote a numeric-looking one (`"1.20"`). Probes, resources, autoscaling (HPA), scheduling constraints, extra containers/init containers, pod recreation bumps, and ConfigMap/Secret `envFrom` are all configurable. `command`/`args` override the image entrypoint per workload, so one image can back several workloads (web, worker, …); they are never inherited by the workload's hooks/cronJobs.
 - **Networking**
   First-class Service configuration (with per-service annotations) plus optional Ingress with TLS, class annotations, and routes to specific workloads. DNS options and host aliases can be defined per workload.
-  HTTP reaches the workloads through an Ingress, Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), or both (see [Moving from an Ingress to the Gateway API](#moving-from-an-ingress-to-the-gateway-api)). Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside them (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`.
+  HTTP reaches the workloads through an Ingress, Gateway API HTTPRoutes (`httpRoute` for one, `httpRoutes` for one per entry), or both (see [Moving from an Ingress to the Gateway API](#moving-from-an-ingress-to-the-gateway-api)). Ports that are not HTTP go through TCPRoutes and UDPRoutes (`tcpRoutes`, `udpRoutes`), alongside them (see [Exposing a TCP or UDP port](#exposing-a-tcp-or-udp-port-through-a-gateway)). A `workload:` backend picks a port of its Service by name with `portName`. One port that must be exposed apart from the others, such as STUN on a LoadBalancer, gets a Service of its own through `extraServices` (see [Exposing one port outside the Gateway](#exposing-one-port-outside-the-gateway)).
   Envoy Gateway users can opt into [per-HTTPRoute Basic Auth](#protecting-an-httproute-with-envoy-basic-auth); stable credentials require the Argo CD configuration below. Or into [per-HTTPRoute JWT authentication](#protecting-an-httproute-with-envoy-jwt-authentication), such as the token an identity-aware proxy injects.
+  A workload's `networkPolicy` selects its own pods; `networkPolicies` renders one NetworkPolicy per entry on the pods its `podSelector` picks, such as a default deny of the namespace (see [NetworkPolicies beyond one workload](#networkpolicies-beyond-one-workload)).
 - **Configuration distribution**
   Inline ConfigMap/Secret data, mounted config files (single file) or bundles (projected lists of files), and `volumes` in the native Kubernetes form (any volume source) are supported.
 - **Lifecycle and batch**
@@ -33,10 +36,11 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Create Roles, ServiceAccounts, and RoleBindings for fine-grained access control.
 - **Global values**
   `global.imageRegistry`, `global.imagePullSecrets`, `global.commonLabels`, `global.commonAnnotations` apply across all resources.
+  - The Jobs and pods of a cronjob carry the chart's labels and `global.commonLabels`, with `app.kubernetes.io/component` set to `<workload>-cron`, or `cron` at root scope. They never carry `app.kubernetes.io/name` or `app.kubernetes.io/instance`, so no workload selector matches them. The labels do not say which release a pod belongs to: with two releases in one namespace, add a label of your own to `global.commonLabels`
 - **Validation**
   JSON Schema Draft 2019-09 (`values.schema.json`) for input validation and IDE autocomplete. Name collision detection at render time, and a null `configMap` / `secret` value fails there, naming its values path.
 - **Out of scope**
-  The chart renders Deployments, StatefulSets, CronJobs and hook Jobs, and only what its schema and templates can validate. There is no free-form manifest field (`extraObjects`, `rawResources`): an object the chart cannot validate belongs in another chart or in the application's own manifests. Keep `--skip-schema-validation` out of CI; it is a one-off way out for a Kubernetes field the chart does not list yet. See [ADR 0019](docs/adr/0019-the-chart-renders-only-what-it-can-validate.md).
+  The chart renders Deployments, StatefulSets, DaemonSets, CronJobs and hook Jobs, and only what its schema and templates can validate. There is no free-form manifest field (`extraObjects`, `rawResources`): an object the chart cannot validate belongs in another chart or in the application's own manifests. Keep `--skip-schema-validation` out of CI; it is a one-off way out for a Kubernetes field the chart does not list yet. See [ADR 0019](docs/adr/0019-the-chart-renders-only-what-it-can-validate.md).
 
 ## Prerequisites
 
@@ -65,7 +69,7 @@ helm upgrade --install my-release global-chart/global-chart \
 
 ## Decide before the first install: the immutable selector
 
-A workload's `spec.selector` is immutable in Kubernetes, for a Deployment and a StatefulSet alike. This chart builds it
+A workload's `spec.selector` is immutable in Kubernetes, whatever the workload's kind. This chart builds it
 from three labels, and two of them are worth a decision *before* the release
 exists, because changing them later fails the upgrade:
 
@@ -99,7 +103,7 @@ the old workload and creates a new one.
 Adopting a workload that another chart already manages hits the same wall
 whenever the two selectors differ — no chart can adopt an arbitrary selector.
 
-Changing `kind` on an installed entry (`Deployment` ↔ `StatefulSet`) is not an
+Changing `kind` on an installed entry (`Deployment`, `StatefulSet`, `DaemonSet`) is not an
 edit either: the old workload is deleted and the new one created, and for a
 moment the pods of both match the same selector and the same Service. A
 StatefulSet adds its own immutable fields: `volumeClaimTemplates`,
@@ -171,9 +175,56 @@ workloads:
   pod carries `controller-revision-hash: <name>-<hash>`, and a label value
   holds 63. A longer name fails the render.
 - **Fields of one kind only.** `strategy` and `progressDeadlineSeconds` belong
-  to a Deployment; `updateStrategy`, `podManagementPolicy`,
-  `volumeClaimTemplates` and `persistentVolumeClaimRetentionPolicy` to a
-  StatefulSet. The schema rejects them on the other kind.
+  to a Deployment; `podManagementPolicy`, `volumeClaimTemplates` and
+  `persistentVolumeClaimRetentionPolicy` to a StatefulSet; `updateStrategy` to
+  a StatefulSet (`rollingUpdate.partition`) or a DaemonSet
+  (`rollingUpdate.maxUnavailable`, `maxSurge`). The schema rejects them on the
+  other kinds.
+
+## One pod per node: `kind: DaemonSet`
+
+A log collector, a metrics agent or a node cache runs once on every node. A
+`workloads` entry with `kind: DaemonSet` renders a DaemonSet; the rest of the
+entry (image, config, Service, NetworkPolicy, hooks and cronJobs) works as on
+a Deployment. See
+[ADR 0020](docs/adr/0020-a-workload-kind-on-the-deployments-entry.md).
+
+```yaml
+workloads:
+  logs:
+    kind: DaemonSet
+    image: fluent/fluent-bit:3.2.0
+    service:
+      enabled: false                  # an agent that serves no port
+    updateStrategy:
+      rollingUpdate:
+        maxUnavailable: "10%"
+    tolerations:
+      - operator: Exists              # tainted nodes too
+    volumeMounts:
+      - name: varlog
+        mountPath: /var/log
+        readOnly: true
+    volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+```
+
+- **Eligible nodes.** `nodeSelector`, `affinity.nodeAffinity` and
+  `tolerations` decide which nodes get a pod.
+- **The pod count follows the nodes.** `replicaCount`, `autoscaling`, `keda`,
+  `pdb` and `topologySpreadConstraints` are rejected: there is no count to
+  own, and `kubectl drain` does not evict DaemonSet pods.
+- **Rollout.** `updateStrategy.type` is `RollingUpdate` or `OnDelete`. Under
+  `rollingUpdate`, exactly one of `maxUnavailable` (default 1) and `maxSurge`
+  (default 0) is non-zero, a count or a percentage of the nodes. To start the
+  new pod before the old one stops, set `maxUnavailable: 0` beside `maxSurge`.
+- **The Service** is rendered by default and reaches a pod on any node, not
+  the caller's.
+- **No host namespaces.** `hostNetwork`, `hostPID` and `hostPort` are not
+  available, so an agent that needs them, as node exporters usually do, is not
+  fully covered.
 
 ## Example: Multi-workload with inherited hooks/cronJobs
 
@@ -676,6 +727,99 @@ An offline render (`helm template`, a GitOps pre-render) needs
 `--api-versions gateway.networking.k8s.io/v1/TCPRoute` and/or
 `--api-versions gateway.networking.k8s.io/v1/UDPRoute`.
 
+## NetworkPolicies beyond one workload
+
+`workloads.<name>.networkPolicy` always selects that workload's own pods.
+`networkPolicies` is a map of policies whose selector you write: one
+NetworkPolicy per entry, named `<fullname>-<key>`, for a default deny, for
+several workloads at once, or for the pods of hooks and cronjobs. Policies add
+up: a pod may do what any policy that selects it allows.
+
+```yaml
+networkPolicies:
+  default-deny:
+    podSelector: {}            # every pod of the namespace
+    policyTypes: [Ingress]     # listed with no rules: denied
+
+workloads:
+  web:
+    image: nginx:1.25
+    networkPolicy:             # and what web accepts
+      enabled: true
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: ingress-nginx
+```
+
+An entry present is a policy rendered: there is no `enabled` flag, and a null
+entry renders nothing. `podSelector` and `policyTypes` are required, and
+`policyTypes` is never derived from the rules. The render fails on rules of a
+direction `policyTypes` does not list, which Kubernetes would ignore, and on a
+key equal to a workload whose own NetworkPolicy renders: both would have one
+name.
+
+Before denying traffic by default:
+
+- **`podSelector: {}` selects every pod of the namespace**, those the release
+  does not own included. In a shared namespace, select the release's pods by
+  label instead. The pods of its cronjobs never carry `app.kubernetes.io/name`
+  and `app.kubernetes.io/instance`, those of its hooks only when
+  `global.commonLabels` sets them: select both by `app.kubernetes.io/component`
+  (`<workload>-hook` and `<workload>-cron`, `hook` and `cron` at the root) or by
+  a label of `global.commonLabels`.
+- **Hooks run under a different set of policies than the workloads.** A
+  `pre-install` hook runs before the release's policies exist. A `pre-upgrade`
+  hook runs under those of the previous release: when that release denies
+  egress, a migration reaches neither DNS nor its database unless a policy
+  already installed allows it. Release the allow rule before the hook that
+  needs it. Do not take one green run as proof: some network plugins apply a
+  policy a moment after the pod starts, so a quick hook can get through.
+- **A default deny on ingress also blocks `helm test`**: its connection pod
+  calls the first workload's Service, and needs a policy that lets it in. The
+  pod carries the release's `app.kubernetes.io/name` and
+  `app.kubernetes.io/instance` labels. A default deny on egress that selects it
+  blocks it too.
+
+The cluster's network plugin enforces the policies: without one that supports
+NetworkPolicy, they are stored and do nothing.
+
+## Exposing one port outside the Gateway
+
+`workloads.<name>.extraServices` is a map of *extra Services* over the
+workload's pods, each with its own `type`, `annotations` and `ports`. It is for
+a port that must be exposed differently from the rest. STUN answers with the
+address it sees, and a controller that proxies UDP (Envoy Gateway does) shows it
+the Gateway's; with a controller that keeps the client's IP and port,
+`udpRoutes` is enough.
+
+```yaml
+workloads:
+  relay:
+    service:
+      port: 8080            # HTTP, ClusterIP, behind an httpRoute
+    extraServices:
+      stun:                 # Service <workload fullname>-stun
+        type: LoadBalancer
+        externalTrafficPolicy: Local   # Cluster would hide the client's IP and port
+        loadBalancerSourceRanges: [198.51.100.0/24]
+        ports:
+          - name: stun
+            port: 3478
+            targetPort: 3478
+            protocol: UDP
+```
+
+It renders with `service.enabled: false` too, and an Ingress or a route cannot
+name it as a backend. `name` replaces the generated name verbatim, for a client
+that needs an exact host. A numeric `targetPort` is declared on the container.
+`externalTrafficPolicy` (NodePort or LoadBalancer), `loadBalancerIP` and
+`loadBalancerSourceRanges` (LoadBalancer) work on `service` as well, and fail
+the render on any other type. A source range with bits set past its prefix
+length (`198.51.100.7/24`) fails too, naming the network address. Kubernetes deprecated `loadBalancerIP` in 1.24:
+some providers want an annotation instead.
+
 ## Local development
 
 ```bash
@@ -733,7 +877,7 @@ The chart has multiple layers of testing:
 - **Schema navigation characterization** (`python3 tests/bad-values/check-schema-navigation.py --self-test`, also in `make lint-checks`): `tests/bad-values/schema_navigation.py` is the one schema walk of null-sweep, bound-sweep and scenario coverage, with two interpretations kept apart: the conservative types null-sweep and coverage read, and the source nodes whose bounds bound-sweep tries. The script pins both, on synthetic schemas and on `values.schema.json`, so a change to either reading, or a schema change that moves a pinned pointer, fails here; a probe breaks the walk once and expects the FAIL.
 - **Schema descriptions** (`make schema-descriptions`): Every property `values.schema.json` declares carries a non-empty `description`, the text an IDE or an LLM shows a *values author* where the field is. A property without one fails.
 - **Schema bounds** (`make schema-bounds`): Every integer `values.schema.json` accepts has a `maximum` (or a `const` or `enum`), none past ±(2⁵³-1), and a node that also takes the integer as a digit string bounds the digits of its `pattern`. Helm reads a values number as a float64, so a larger integer renders rounded (issue #250); the bound sweep cannot see a missing bound that a template `fail` shadows in every scenario.
-- **Release consistency** (`make lint-release`): `Chart.yaml`'s `version` is the CHANGELOG's last dated release while the top section is `[Unreleased]`, and the release that section names in a release PR. chart-releaser publishes whatever `Chart.yaml` carries, CHANGELOG or not. `make release VERSION=x.y.z` makes the release PR's edit, and refuses a version that keeps the major over a `### Removed` section. Templates that call `fail` more often than at the last release's tag need a `**Breaking: …**` entry in `[Unreleased]`, and a Breaking entry its *Migration guide from <last release>*. A change to `charts/` or `tests/` since the merge-base with `RELEASE_BASE` (default `origin/main`; untracked files included) needs `[Unreleased]` to differ from the merge-base's: a test-only change is logged too, a dependency bump touches neither directory.
+- **Release consistency** (`make lint-release`): `Chart.yaml`'s `version` is the CHANGELOG's last dated release while the top section is `[Unreleased]`, and the release that section names in a release PR. chart-releaser publishes whatever `Chart.yaml` carries, CHANGELOG or not. `make release VERSION=x.y.z` makes the release PR's edit, and refuses a version that keeps the major over a `### Removed` section. Templates that call `fail` more often than at the last release's tag need a `**Breaking: …**` entry in `[Unreleased]` (a fail no values that release accepted can reach is not counted: the comment directly before it says why, `not Breaking: <reason>`), and a Breaking entry its *Migration guide from <last release>*. A change to `charts/` or `tests/` since the merge-base with `RELEASE_BASE` (default `origin/main`; untracked files included) needs `[Unreleased]` to differ from the merge-base's: a test-only change is logged too, a dependency bump touches neither directory.
 - **Manifest validation** (`make kubeconform`): Validates the generated resources against the schema of the Kubernetes version the kind cluster runs (`KIND_NODE_VERSION` in the `Makefile`), and the CRDs against the datreeio catalog at the commit `CRDS_CATALOG_REF` pins. It is in `make check`: the API server defaults fields the OpenAPI schema requires, so a server-side dry run accepts what kubeconform rejects (issue #282, `onPodConditions[].status`), and only kubeconform sees it.
 
   Benchmark (#282): `make kubeconform`, `generate-templates` included, took **8.6 s, 5.9 s, 5.9 s** (the first run with a cold Docker cache), beside **49 s** for the rest of `make check`. Tested at `6e5f0c8d8433c85f908f08381a9fa79c957dcfcf`; Linux `7.0.14-linuxkit`, aarch64, Helm **v4.3.1+gc0d08d0**. Timings are environment-specific, not a portable performance guarantee.
@@ -773,6 +917,7 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `httproutes.yaml`                | `httpRoutes` entries next to `httpRoute`, a redirect-only route                           |
 | `ingress-with-httproutes.yaml`   | An Ingress next to `httpRoute` and `httpRoutes`, one hostname shared                      |
 | `l4routes.yaml`                  | TCPRoute and UDPRoute to named extra ports and a Service, beside an HTTPRoute             |
+| `networkpolicies.yaml`           | `networkPolicies`: a default deny of the namespace, beside a workload's own allow rule     |
 | `keda.yaml`                      | KEDA ScaledObject and TriggerAuthentication                                               |
 | `rbac.yaml`                      | RBAC with roles and service accounts                                                      |
 | `rbac-hooks.yaml`                | RBAC roles read by hooks (hook-prerequisite copy, ADR 0010)                               |
@@ -780,6 +925,8 @@ The `tests/` directory is the list — `TEST_CASES` in the `Makefile` is what
 | `service-extra-ports.yaml`       | Service with extraPorts, and the container ports derived from them                        |
 | `common-annotations.yaml`        | `global.commonAnnotations` colliding with per-resource ones — catches a duplicate YAML key                |
 | `statefulset.yaml`               | StatefulSets with claim templates, headless Service, HPA and KEDA targets, a sidecar-mounted claim |
+| `daemonset.yaml`                 | DaemonSets: a log agent with a `hostPath` and no Service, a node cache updated by surge   |
+| `extra-services.yaml`            | HTTP by `httpRoute` and STUN by an extra LoadBalancer Service; a fixed name; a NodePort   |
 | `raw-workload.yaml`              | Workload with raw image string                                                            |
 | `name-collision.yaml`            | Name collision detection test                                                             |
 | `bad-values/schema/*.yaml`       | Values the schema alone must reject: they render under `--skip-schema-validation`        |

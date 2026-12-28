@@ -224,6 +224,23 @@ tests:
             app.kubernetes.io/instance: RELEASE-NAME
             app.kubernetes.io/component: db
 
+  - it: should select a DaemonSet workload's pods by their component label
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: agent
+
   # issue #271: endPort as the API server validates it
   - it: should render an endPort at or above a numeric port
     set:
@@ -268,6 +285,22 @@ tests:
       workloads:
         main:
           kind: StatefulSet
+          image: "nginx:1.25"
+          networkPolicy:
+            enabled: true
+            egress:
+              - ports:
+                  - port: http
+                    endPort: 8100
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.main.networkPolicy.egress[0].ports[0].endPort: 8100 is set with the port 'http', a string, which the API server reads as a port name and rejects: a range starts at a numeric port. Set port to a number, or drop endPort."
+
+  - it: should fail when endPort is set with a named port, on a DaemonSet too
+    set:
+      workloads:
+        main:
+          kind: DaemonSet
           image: "nginx:1.25"
           networkPolicy:
             enabled: true
@@ -326,3 +359,213 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "workloads.main.networkPolicy.ingress[0].ports[0].endPort: 9100 is set with the port 'metrics', a string, which the API server reads as a port name and rejects: a range starts at a numeric port. Set port to a number, or drop endPort."
+
+  # ====== networkPolicies: one policy per entry (issue #382) ======
+  - it: should render nothing for an empty networkPolicies
+    set:
+      networkPolicies: {}
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render a networkPolicies entry, keeping an empty podSelector
+    release:
+      name: myrel
+      namespace: apps
+    set:
+      global:
+        commonLabels:
+          team: platform
+        commonAnnotations:
+          example.com/owner: platform
+          example.com/tier: shared
+      networkPolicies:
+        default-deny:
+          annotations:
+            example.com/tier: network
+          podSelector: {}
+          policyTypes: [Ingress, Egress]
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isAPIVersion:
+          of: networking.k8s.io/v1
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: myrel-global-chart-default-deny
+      - equal:
+          path: metadata.namespace
+          value: apps
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: myrel
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - notExists:
+          path: metadata.labels["app.kubernetes.io/component"]
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: platform
+            example.com/tier: network
+      - equal:
+          path: spec
+          value:
+            podSelector: {}
+            policyTypes: [Ingress, Egress]
+
+  - it: should render the selector and the rules of an entry as written
+    set:
+      networkPolicies:
+        api:
+          podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+          policyTypes: [Ingress, Egress]
+          ingress:
+            - from:
+                - namespaceSelector: {}
+              ports:
+                - port: http
+          egress:
+            - ports:
+                - port: 8000
+                  endPort: 8100
+    asserts:
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchExpressions:
+                - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+            policyTypes: [Ingress, Egress]
+            ingress:
+              - from:
+                  - namespaceSelector: {}
+                ports:
+                  - port: http
+            egress:
+              - ports:
+                  - port: 8000
+                    endPort: 8100
+
+  - it: should keep an allow-all rule of an entry
+    set:
+      networkPolicies:
+        open:
+          podSelector: {}
+          policyTypes: [Ingress, Egress]
+          ingress: [{}]
+          egress: [{}]
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: [{}]
+      - equal:
+          path: spec.egress
+          value: [{}]
+
+  - it: should render a selector that keeps an empty matchLabels as written
+    set:
+      networkPolicies:
+        api: { podSelector: { matchLabels: {} }, policyTypes: [Ingress] }
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value: { matchLabels: {} }
+
+  - it: should render one policy per networkPolicies entry, beside the workloads' own
+    set:
+      workloads:
+        web:
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+      networkPolicies:
+        first: { podSelector: {}, policyTypes: [Ingress] }
+        second: { podSelector: {}, policyTypes: [Egress] }
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: should render nothing for a null networkPolicies entry
+    set:
+      networkPolicies:
+        default-deny: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should truncate a networkPolicies name to 63 characters
+    set:
+      networkPolicies:
+        abcdefghij-klmnopqrst-uvwxyz-abcdefgh1: { podSelector: {}, policyTypes: [Ingress] }
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-global-chart-abcdefghij-klmnopqrst-uvwxyz-abcdefgh
+
+  - it: should fail when an entry has egress rules without Egress in policyTypes
+    set:
+      networkPolicies:
+        api:
+          podSelector: {}
+          policyTypes: [Ingress]
+          egress: [{ ports: [{ port: 443 }] }]
+    asserts:
+      - failedTemplate:
+          errorMessage: "networkPolicies.api.egress: set, but policyTypes does not list Egress, so Kubernetes would ignore these rules. Add Egress to policyTypes, or drop them."
+
+  - it: should fail when an entry has ingress rules without Ingress in policyTypes
+    set:
+      networkPolicies:
+        api:
+          podSelector: {}
+          policyTypes: [Egress]
+          ingress: [{}]
+    asserts:
+      - failedTemplate:
+          errorMessage: "networkPolicies.api.ingress: set, but policyTypes does not list Ingress, so Kubernetes would ignore these rules. Add Ingress to policyTypes, or drop them."
+
+  - it: should accept an empty rule list of an unlisted direction, which holds no rule
+    set:
+      networkPolicies:
+        api: { podSelector: {}, policyTypes: [Ingress], egress: [] }
+    asserts:
+      - equal:
+          path: spec
+          value:
+            podSelector: {}
+            policyTypes: [Ingress]
+
+  - it: should validate the endPort of a networkPolicies entry under its own path
+    set:
+      networkPolicies:
+        api:
+          podSelector: {}
+          policyTypes: [Egress]
+          egress: [{ ports: [{ port: 9000, endPort: 8999 }] }]
+    asserts:
+      - failedTemplate:
+          errorMessage: "networkPolicies.api.egress[0].ports[0].endPort: 8999 is below port 9000, which the API server rejects: the range ends at or after its first port."
+
+  - it: should keep accepting rules of an unlisted direction on a workload's networkPolicy
+    set:
+      workloads:
+        main:
+          image: nginx:1.25
+          networkPolicy:
+            enabled: true
+            policyTypes: [Ingress]
+            egress: [{ ports: [{ port: 443 }] }]
+    asserts:
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.egress
+          value: [{ ports: [{ port: 443 }] }]

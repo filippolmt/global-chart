@@ -1,0 +1,11 @@
+# A named targetPort nothing declares, with the primary Service off: the API
+# server accepts the Service, and it has no endpoints (issue #381).
+# Expected fail substring: "workloads.relay.extraServices.stun.ports[0].targetPort: names the port 'turn', which no container port declares (declared: http)"
+workloads:
+  relay:
+    image: nginx:1.25
+    service: { enabled: false }
+    extraServices:
+      stun:
+        ports:
+          - { name: stun, port: 3478, targetPort: turn, protocol: UDP }

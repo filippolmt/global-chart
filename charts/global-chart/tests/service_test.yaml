@@ -369,6 +369,60 @@ tests:
           path: spec.ports[1].targetPort
           value: 9091
 
+  # ====== DaemonSet Service (issue #215, ADR 0020) ======
+  - it: should render a DaemonSet's Service by default, and no headless one
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-agent
+      - equal:
+          path: spec.type
+          value: ClusterIP
+
+  - it: should render a DaemonSet's extra Service beside its own, and no headless one
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices:
+            stun:
+              ports:
+                - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-agent-stun
+        documentIndex: 1
+      - notExists:
+          path: spec.clusterIP
+        documentIndex: 1
+
+  - it: should render no Service for a DaemonSet with service.enabled false
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+          service:
+            enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
   # ====== StatefulSet headless Service (issue #211, ADR 0020) ======
   - it: should render the headless Service of a StatefulSet next to its normal Service
     release:
@@ -499,3 +553,248 @@ tests:
       - equal:
           path: spec.ports[2].targetPort
           value: 9091
+
+  # ====== Extra Services (issue #381) ======
+  - it: should render an extra LoadBalancer Service with only its own ports, beside an unchanged primary Service
+    release:
+      name: rel
+    set:
+      global:
+        commonAnnotations:
+          team: net
+      workloads:
+        relay:
+          image: nginx:1.25
+          service:
+            port: 8080
+            annotations:
+              primary: "yes"
+          extraServices:
+            stun:
+              type: LoadBalancer
+              annotations:
+                pool: public
+              externalTrafficPolicy: Local
+              loadBalancerIP: 192.0.2.10
+              loadBalancerSourceRanges: [198.51.100.0/24, "2001:db8::/32"]
+              ports:
+                - name: stun
+                  port: 3478
+                  targetPort: 3478
+                  protocol: UDP
+                  nodePort: 30478
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-relay
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations
+          value: { team: net, primary: "yes" }
+        documentIndex: 0
+      - equal:
+          path: spec
+          value:
+            type: ClusterIP
+            ports:
+              - { port: 8080, targetPort: http, protocol: TCP, name: http }
+            selector:
+              app.kubernetes.io/name: global-chart
+              app.kubernetes.io/instance: rel
+              app.kubernetes.io/component: relay
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-relay-stun
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: NAMESPACE
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations
+          value: { team: net, pool: public }
+        documentIndex: 1
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: relay
+        documentIndex: 1
+      - equal:
+          path: spec
+          value:
+            type: LoadBalancer
+            externalTrafficPolicy: Local
+            loadBalancerIP: 192.0.2.10
+            loadBalancerSourceRanges: [198.51.100.0/24, "2001:db8::/32"]
+            ports:
+              - { name: stun, port: 3478, targetPort: 3478, protocol: UDP, nodePort: 30478 }
+            selector:
+              app.kubernetes.io/name: global-chart
+              app.kubernetes.io/instance: rel
+              app.kubernetes.io/component: relay
+        documentIndex: 1
+
+  - it: should render an extra Service with service.enabled false, ClusterIP by default
+    release:
+      name: rel
+    set:
+      workloads:
+        relay:
+          image: nginx:1.25
+          service:
+            enabled: false
+          extraServices:
+            stun:
+              ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }]
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-relay-stun
+      - equal:
+          path: spec.type
+          value: ClusterIP
+
+  - it: should render no extra Service for a disabled workload
+    set:
+      workloads:
+        relay:
+          enabled: false
+          image: nginx:1.25
+          extraServices:
+            stun:
+              ports: [{ name: stun, port: 3478, targetPort: 3478 }]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing for an empty extraServices entry
+    set:
+      workloads:
+        relay:
+          image: nginx:1.25
+          extraServices:
+            stun: {}
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should use a fixed name verbatim, keeping the workload's labels and selector
+    release:
+      name: rel
+    set:
+      workloads:
+        db:
+          image: mysql:8.4
+          service:
+            enabled: false
+          extraServices:
+            seed:
+              name: a23456789-a23456789-a23456789-a23456789-a23456789-a23456789-abc
+              ports: [{ name: mysql, port: 3306, targetPort: 3306 }]
+    asserts:
+      - equal:
+          path: metadata.name
+          value: a23456789-a23456789-a23456789-a23456789-a23456789-a23456789-abc
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: db
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: db
+
+  - it: should generate the name when name is null or empty
+    release:
+      name: rel
+    set:
+      workloads:
+        db:
+          image: mysql:8.4
+          service:
+            enabled: false
+          extraServices:
+            a:
+              name: null
+              ports: [{ name: mysql, port: 3306, targetPort: 3306 }]
+            b:
+              name: ""
+              ports: [{ name: mysql, port: 3306, targetPort: 3306 }]
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-db-a
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-db-b
+        documentIndex: 1
+
+  - it: should truncate a generated extra Service name to 63 characters
+    release:
+      name: rel
+    set:
+      workloads:
+        db:
+          image: mysql:8.4
+          service:
+            enabled: false
+          extraServices:
+            a23456789-a23456789-a23456789-a23456789-a23456789:
+              ports: [{ name: mysql, port: 3306, targetPort: 3306 }]
+    asserts:
+      # 63 characters are rel-global-chart-db-a23456789-a23456789-a23456789-a23456789-a23; the key goes on
+      - equal:
+          path: metadata.name
+          value: rel-global-chart-db-a23456789-a23456789-a23456789-a23456789-a23
+
+  - it: should render the external-traffic fields on the primary Service, never on the headless one
+    set:
+      workloads:
+        db:
+          kind: StatefulSet
+          image: nginx:1.25
+          service:
+            type: LoadBalancer
+            externalTrafficPolicy: Local
+            loadBalancerIP: 192.0.2.10
+            loadBalancerSourceRanges: [198.51.100.0/24]
+          extraServices:
+            stun:
+              type: NodePort
+              externalTrafficPolicy: Cluster
+              ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }]
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isSubset:
+          path: spec
+          content:
+            type: LoadBalancer
+            externalTrafficPolicy: Local
+            loadBalancerIP: 192.0.2.10
+            loadBalancerSourceRanges: [198.51.100.0/24]
+        documentIndex: 0
+      - isSubset:
+          path: spec
+          content:
+            type: NodePort
+            externalTrafficPolicy: Cluster
+        documentIndex: 1
+      - equal:
+          path: spec
+          value:
+            clusterIP: None
+            publishNotReadyAddresses: true
+            ports:
+              - { port: 80, targetPort: http, protocol: TCP, name: http }
+            selector:
+              app.kubernetes.io/name: global-chart
+              app.kubernetes.io/instance: RELEASE-NAME
+              app.kubernetes.io/component: db
+        documentIndex: 2

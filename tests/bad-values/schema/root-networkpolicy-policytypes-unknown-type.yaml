@@ -1,0 +1,6 @@
+# A policyTypes value other than Ingress and Egress (issue #382).
+# API rejects: "spec.policyTypes[0]: Unsupported value: "ingress""
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: [ingress]

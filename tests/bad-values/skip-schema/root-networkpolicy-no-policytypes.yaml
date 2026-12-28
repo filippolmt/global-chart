@@ -1,0 +1,7 @@
+# A networkPolicies entry without policyTypes (issue #382): the chart derives
+# none, and Kubernetes would apply its own default.
+# Expected fail substring: "networkPolicies.api.policyTypes: empty"
+networkPolicies:
+  api:
+    podSelector: {}
+    egress: [{ ports: [{ port: 443 }] }]

@@ -1,0 +1,7 @@
+# Ingress rules with a policyTypes that leaves Ingress out (issue #382).
+# Expected fail substring: "networkPolicies.api.ingress: set, but policyTypes does not list Ingress"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: [Egress]
+    ingress: [{}]

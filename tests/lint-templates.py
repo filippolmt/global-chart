@@ -36,11 +36,13 @@ a rule below cannot recognise: a check that sees nothing is not a pass.
   of a rule that holds for every kind. The pattern sees the template, not the
   rule: which of its paths hold for every kind stays the review's call. The
   hooks and cronjobs of a StatefulSet went untested until issue #262.
-- kind-fields: the backstop guard's `$kindOnly` in workload.yaml lists, per
-  kind, the fields the other kind rejects, and the `if/then/else` on `kind` of
-  `$defs/deployment` rejects the same ones with `false` (ADR 0020). The two are
-  one partition written twice, the guard being what --skip-schema-validation
-  leaves: a field added to one and not the other is the bug.
+- kind-fields: the backstop guard's `$kindOnly` in workload.yaml lists each
+  field not every kind takes, with the kinds that take it, and the nested
+  `if/then/else` on `kind` of `$defs/deployment` rejects it with `false` on
+  every other kind of the `kind` enum (ADR 0020), nested fields included
+  (`updateStrategy.rollingUpdate.partition`). The two are one table written
+  twice, the guard being what --skip-schema-validation leaves: a field added to
+  one and not the other is the bug.
 - probe-handlers: validateProbeHandler's `$handlers` lists the handlers of a
   probe, and `$defs/probe` declares them as its properties that are not
   integers (the timings are). A handler the schema adds and the list misses would fail
@@ -50,8 +52,8 @@ a rule below cannot recognise: a check that sees nothing is not a pass.
   requires of it. A ref or key the schema adds and the map misses would let a
   ref without it count as the entry's own store (issue #309).
 - workload-kind: a quoted kind of a workload ("Deployment", "StatefulSet",
-  "DaemonSet") appears only in its homes: the workloadKind and isStatefulSet
-  defines and the `$kindOnly` map. Anywhere else it is a kind written by hand,
+  "DaemonSet") appears only in its homes: the workloadKind, isStatefulSet and
+  isDaemonSet defines and the `$kindOnly` table. Anywhere else it is a kind written by hand,
   which holds for one kind and is wrong for the others: validateNameCollisions
   named every entry "Deployment" until issue #217. Read the kind from
   global-chart.workloadKind.
@@ -130,12 +132,13 @@ DEFINE = re.compile(r"\{\{-?\s*define\s")
 FAIL = re.compile(r"\bfail\s+(\(\s*printf\s+\"|\")((?:[^\"\\]|\\.)*)\"", re.S)
 FAIL_ANY = re.compile(r"\bfail\s+(?!\(\s*printf\s+\"|\")(\S+)")
 EXCEPTIONS = ("Name collision: ", "The fullname ")
-KIND_ONLY = re.compile(r'\$kindOnly\s*:=\s*dict\s+(.*?)\}\}', re.S)
+KIND_ONLY = re.compile(r'\$kindOnly\s*:=\s*list\s+(.*?)\}\}', re.S)
+KIND_ROW = re.compile(r'\(list\s+"([\w.]+)"([^)]*)\)')
 DICT_OF_LISTS = re.compile(r'"(\w+)"\s*\(list\s+([^)]*)\)')
 PROBE_HANDLERS = re.compile(r'define "global-chart\.validateProbeHandler".*?\$handlers\s*:=\s*list\s+([^}]*?)\s*-?\}\}', re.S)
 SOURCEREF_REQUIRED = re.compile(r'define "global-chart\.renderExternalSecretSpec".*?\$sourceRefRequired\s*:=\s*dict\s+(.*?)\}\}', re.S)
 WORKLOAD_KIND = re.compile(r'"(Deployment|StatefulSet|DaemonSet)"')
-KIND_HOMES = {"global-chart.workloadKind", "global-chart.isStatefulSet"}
+KIND_HOMES = {"global-chart.workloadKind", "global-chart.isStatefulSet", "global-chart.isDaemonSet"}
 DEFINE_NAME = re.compile(r'\{\{-?\s*define\s+"([^"]+)"')
 INCLUDE = re.compile(r'\b(?:include|template)\s+"global-chart\.([\w-]+)"')
 READ_ONLY_BY = re.compile(r"\bRead only by\s+(.*?)\.(?:\s|$)", re.S)
@@ -198,30 +201,49 @@ def fail_shape(message, top_keys, helpers):
     return sep == ": " and word in helpers
 
 
+def rejected_by_kind(dep):
+    """{kind: the dotted fields the if/then/else chain on `kind` of dep rejects with false}, or None without one.
+
+    The last else holds the one kind of the enum no `if` names."""
+    def rejected(branch, prefix=""):
+        out = set()
+        for k, v in branch.get("properties", {}).items():
+            out |= {prefix + k} if v is False else rejected(v, f"{prefix}{k}.")
+        return out
+
+    left = set(dep["properties"]["kind"]["enum"])
+    out, branch = {}, dep
+    while "if" in branch:
+        kind = branch["if"].get("properties", {}).get("kind", {}).get("const")
+        if kind not in left:
+            return None
+        left.remove(kind)
+        out[kind] = rejected(branch.get("then", {}))
+        branch = branch.get("else", {})
+    if not out or len(left) != 1:
+        return None
+    out[left.pop()] = rejected(branch)
+    return out
+
+
 def kind_fields(chart, schema):
-    """The kind-fields rule. shortcut: reads one if/then/else, which holds two
-    kinds; the DaemonSet (issue #215) turns it into one branch per kind."""
+    """The kind-fields rule."""
     text = blank_comments((chart / "templates" / "workload.yaml").read_text())
     m = KIND_ONLY.search(text)
     if not m:
-        return ["templates/workload.yaml: kind-fields: no `$kindOnly := dict …` to compare with the schema"]
-    guard = {kind: set(re.findall(r'"(\w+)"', fields)) for kind, fields in DICT_OF_LISTS.findall(m.group(1))}
-    dep = schema["$defs"]["deployment"]
-
-    def rejected(branch):
-        return {k for k, v in dep.get(branch, {}).get("properties", {}).items() if v is False}
-
-    kind = dep.get("if", {}).get("properties", {}).get("kind", {}).get("const")
-    if kind is None:
-        return ["values.schema.json: kind-fields: $defs/deployment has no if/then/else on kind to compare with $kindOnly"]
-    other = next((k for k in guard if k != kind), None)
-    if other is None or len(guard) != 2:
-        return [f"templates/workload.yaml: kind-fields: $kindOnly must name two kinds, one of them {kind}; read {sorted(guard)}"]
-    schema_side = {other: rejected("then"), kind: rejected("else")}
-    problems = []
-    for k in sorted(set(guard) | set(schema_side)):
-        if guard.get(k, set()) != schema_side.get(k, set()):
-            problems.append(f"templates/workload.yaml: kind-fields: {k}-only fields differ: $kindOnly {sorted(guard.get(k, set()))}, schema {sorted(schema_side.get(k, set()))}")
+        return ["templates/workload.yaml: kind-fields: no `$kindOnly := list …` to compare with the schema"]
+    guard = {field: set(re.findall(r'"(\w+)"', kinds)) for field, kinds in KIND_ROW.findall(m.group(1))}
+    schema_side = rejected_by_kind(schema["$defs"]["deployment"])
+    if schema_side is None:
+        return ["values.schema.json: kind-fields: $defs/deployment has no if/then/else chain on kind, one `if` per kind but one, to compare with $kindOnly"]
+    problems = [f"templates/workload.yaml: kind-fields: $kindOnly gives {f} to {sorted(k - set(schema_side))}, no kind of the schema's enum"
+                for f, k in sorted(guard.items()) if k - set(schema_side)]
+    for kind, fields in sorted(schema_side.items()):
+        rejected = {f for f, kinds in guard.items() if kind not in kinds}
+        # a rejected parent rejects its children: the schema names the parent alone
+        rejected = {f for f in rejected if not any(f.startswith(p + ".") for p in rejected)}
+        if rejected != fields:
+            problems.append(f"templates/workload.yaml: kind-fields: fields rejected on a {kind} differ: $kindOnly {sorted(rejected)}, schema {sorted(fields)}")
     return problems
 
 

@@ -1,0 +1,11 @@
+# rollingUpdate with type OnDelete on a DaemonSet, under
+# --skip-schema-validation: the backstop guard in workload.yaml names it.
+# Expected fail substring: "workloads.agent.updateStrategy.rollingUpdate: only allowed with type RollingUpdate, and the type is OnDelete."
+workloads:
+  agent:
+    kind: DaemonSet
+    image: nginx:1.25
+    updateStrategy:
+      type: OnDelete
+      rollingUpdate:
+        maxUnavailable: 1

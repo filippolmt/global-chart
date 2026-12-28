@@ -78,8 +78,7 @@ CANDIDATES = {
     "/$defs/imageMap/if/properties/tag": None,  # the condition of if/then, not a bound
     "/$defs/imageMap/then/properties/digest": None,
     "/$defs/hpaTargetPercent": [str(INT32_MAX), str(INT32_MAX + 1)],
-    "/$defs/pdb/properties/minAvailable/oneOf/1": PERCENT,
-    "/$defs/pdb/properties/maxUnavailable/oneOf/1": PERCENT,
+    "/$defs/countOrPercent/oneOf/1": PERCENT,
     # "0", "1e3", "true", "on": names YAML reads as a number or a boolean, unless the template quotes them (issue #251)
     "/$defs/dns1123Label": ["0", "1e3", "true", "0a", "a-0"],
     "/$defs/dns1123Subdomain": ["0", "1e3", "true", "0a", "a.b-0", SUBDOMAIN_253],
@@ -92,6 +91,12 @@ CANDIDATES = {
     "/$defs/podFailurePolicy/properties/rules/items/properties/onExitCodes/properties/containerName": ["a" * 63],
     "/$defs/hookJobSpec/properties/weight": None,  # an annotation Helm reads, not the API server
     "/$defs/serviceAccount/properties/name/anyOf/1": [SUBDOMAIN_253],
+    # DNS-1035 labels; "true" is one YAML reads as a boolean
+    "/$defs/optionalServiceName/anyOf/2": ["a" * 63, "a-0", "true"],
+    # no host bits set: a pattern cannot see them, and a template fail refuses them (rejectHostBits)
+    "/$defs/cidr/anyOf/0": ["0.0.0.0/0", "255.255.255.255/32"],
+    "/$defs/cidr/anyOf/1": ["::/0", "::1/128", "1:2:3:4:5:6:7::/112", "::2:3:4:5:6:7:8/128", "1::3:4:5:6:7:8/128",
+                            "1:2:3:4:5:6:7:8/128", "2001:DB8::/32"],
     "/$defs/optionalObjectName/anyOf/2": [SUBDOMAIN_253],
     "/$defs/l4RouteRule/properties/name": [SUBDOMAIN_253],
     "/$defs/externalSecret/properties/secretstore/properties/name": [SUBDOMAIN_253],
@@ -111,13 +116,15 @@ CANDIDATES = {
     "/$defs/jwtProvider/properties/localJWKS/properties/valueRef/properties/name": ["a" * 253],
     "/$defs/deploymentName": NAMING_KEY,
     "/$defs/jobName": NAMING_KEY,
+    "/$defs/deployment/properties/extraServices/propertyNames": NAMING_KEY,
     "/properties/httpRoutes/propertyNames": NAMING_KEY,
     "/properties/tcpRoutes/propertyNames": NAMING_KEY,
     "/properties/udpRoutes/propertyNames": NAMING_KEY,
+    "/properties/networkPolicies/propertyNames": NAMING_KEY,
     "/properties/secretStores/propertyNames": NAMING_KEY,
     "/$defs/secretStore/properties/serviceAccount/properties/name": [SUBDOMAIN_253],
 }
-PDB_PATTERNS = ["/$defs/pdb/properties/minAvailable/oneOf/1", "/$defs/pdb/properties/maxUnavailable/oneOf/1"]
+PERCENT_PATTERN = "/$defs/countOrPercent/oneOf/1"  # a PDB's and a DaemonSet rollout's
 
 
 def candidates(nodes):
@@ -219,14 +226,13 @@ def self_test(chart, files, flags, tmp):
     copy = pathlib.Path(tmp) / "pre-225" / chart.name
     shutil.copytree(chart, copy)
     schema = json.loads((copy / "values.schema.json").read_text())
-    for pointer in PDB_PATTERNS:
-        navigation.resolve_pointer(schema, pointer)["pattern"] = "^[0-9]+%$"
+    navigation.resolve_pointer(schema, PERCENT_PATTERN)["pattern"] = "^[0-9]+%$"
     (copy / "values.schema.json").write_text(json.dumps(schema))
-    findings, sent = run(copy, files, flags, tmp, only=set(PDB_PATTERNS))
+    findings, sent = run(copy, files, flags, tmp, only={PERCENT_PATTERN})
     if any('= "150%"' in f for f in findings):
         return None
     return (f"under the pre-#225 PDB pattern ^[0-9]+%$ the sweep sent {sent} case(s) and found no \"150%\": "
-            "no scenario sets a PDB bound, or the dry run does not reach the API server")
+            "no scenario sets a percentage there, or the dry run does not reach the API server")
 
 
 def main(argv):

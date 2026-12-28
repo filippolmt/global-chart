@@ -13,8 +13,11 @@ not followed, its target is walked where it is defined. A property is named by
 its JSON pointer relative to `$defs` (`deployment/properties/image`), or from
 the schema root (`properties/global`). A property under `if`, `then`, `else` or
 `not` that refines one declared beside the condition (`strategy: false` for a
-StatefulSet) is skipped, not what it holds: the declaration beside it carries
-the description. Beside means in the same node: a condition inside an `allOf`
+StatefulSet) is skipped: the declaration beside it carries the description. So
+is a property it holds that refines one the declaration, its `$ref` resolved,
+declares (`updateStrategy.rollingUpdate.partition: false` for a DaemonSet), and
+one under a condition nested in a condition; a name declared nowhere is walked
+(issue #215). Beside means in the same node: a condition inside an `allOf`
 branch that refines the node holding the branch is walked (shortcut: no such
 condition exists today; resolve the refinement through the branch when one
 lands). A removed key (ADR 0022) is a property too: its description names the
@@ -44,23 +47,35 @@ SCHEMA_MAPS, SCHEMA_LISTS, SCHEMA_ONE, pointer = (
 CONDITIONS = {"if", "then", "else", "not"}
 
 
-def walk_properties(node, keys=(), refined=()):
+def declared_properties(node, root):
+    """The properties node declares, its $ref resolved within root."""
+    while isinstance(node, dict) and "$ref" in node:
+        target = root
+        for part in node["$ref"].lstrip("#/").split("/"):
+            target = target[part]
+        node = target
+    return node.get("properties", {}) if isinstance(node, dict) else {}
+
+
+def walk_properties(node, keys=(), refined=None, root=None):
     """Yield (keys, schema) for every property; keys is its full JSON path.
-    refined: the names a condition refines, declared (and described) beside it."""
+    refined: the properties a condition refines, declared (and described) beside it."""
     if not isinstance(node, dict):
         return
+    refined, root = refined or {}, root or node
     for key, value in node.items():
         if key in SCHEMA_MAPS and isinstance(value, dict):
             for name, sub in value.items():
                 if key == "properties" and name not in refined:
                     yield keys + (key, name), sub
-                yield from walk_properties(sub, keys + (key, name))
+                beside = declared_properties(refined.get(name), root) if key == "properties" else {}
+                yield from walk_properties(sub, keys + (key, name), beside, root)
         elif key in SCHEMA_LISTS and isinstance(value, list):
             for i, sub in enumerate(value):
-                yield from walk_properties(sub, keys + (key, i))
+                yield from walk_properties(sub, keys + (key, i), root=root)
         elif key in SCHEMA_ONE:
-            beside = node.get("properties", {}).keys() if key in CONDITIONS else ()
-            yield from walk_properties(value, keys + (key,), beside)
+            beside = {**node.get("properties", {}), **refined} if key in CONDITIONS else {}
+            yield from walk_properties(value, keys + (key,), beside, root)
 
 
 def undescribed(schema):
@@ -90,11 +105,16 @@ def self_test():
                   "if": {"properties": {"j": {"const": 1}}},
                   "then": {"properties": {"j": False, "k": {}}},
                   "else": {"properties": {"j": {"properties": {"l": {}}}}}},
+            # a refinement of a nested property, through a $ref and a nested condition
+            "w": {"properties": {"m": {"description": "M.", "$ref": "#/$defs/x"}},
+                  "if": {"properties": {"m": {"const": 1}}},
+                  "else": {"if": {"properties": {"m": {"const": 2}}},
+                           "then": {"properties": {"m": {"properties": {"f": False, "n": False}}}}}},
         },
     }
     want = {"properties/b", "properties/c", "properties/d", "properties/d/properties/e",
             "x/items/properties/g", "y/allOf/0/properties/h", "y/then/properties/i", "z/then/properties/k",
-            "z/else/properties/j/properties/l"}
+            "z/else/properties/j/properties/l", "w/else/then/properties/m/properties/n"}
     got = undescribed(schema)
     assert got == want, f"undescribed: got {sorted(got)}, want {sorted(want)}"
     print("    OK: self-test")

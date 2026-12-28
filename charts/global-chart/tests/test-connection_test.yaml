@@ -61,3 +61,14 @@ tests:
       - contains:
           path: spec.containers[0].args
           content: http://RELEASE-NAME-global-chart-db:80/
+
+  - it: should test a DaemonSet workload through its Service
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: nginx:1.25
+    asserts:
+      - contains:
+          path: spec.containers[0].args
+          content: http://RELEASE-NAME-global-chart-agent:80/

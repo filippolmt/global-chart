@@ -41,6 +41,7 @@ KUBECONFORM_VERSION := v0.8.0
 # renovate: datasource=git-refs depName=https://github.com/datreeio/CRDs-catalog branch=main
 CRDS_CATALOG_REF := b2fda0af6c83ddb67f0f3190d0170c5daac622e6
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)
+KUBECONFORM_CACHE := .bin/kubeconform-cache
 
 # kind (end-to-end install tests)
 # KIND_KUBECONFIG is deliberately NOT ~/.kube/config: e2e must never be able to
@@ -133,6 +134,7 @@ TEST_CASES := \
 	tests/multi-workload.yaml:multi:multi-workload \
 	tests/service-disabled.yaml:svc-disabled:service-disabled \
 	tests/service-extra-ports.yaml:svc-extra-ports:service-extra-ports \
+	tests/extra-services.yaml:extra-services:extra-services \
 	tests/raw-workload.yaml:raw:raw-workload \
 	tests/workload-hooks-cronjobs.yaml:deploy-hooks:workload-hooks-cj \
 	tests/hooks-sa-inheritance.yaml:hooks-sa:hooks-sa-inheritance \
@@ -143,16 +145,19 @@ TEST_CASES := \
 	tests/httproute-canary.yaml:httproute-canary:httproute-canary \
 	tests/httproute-filters.yaml:httproute-filters:httproute-filters \
 	tests/l4routes.yaml:l4routes:l4routes \
+	tests/networkpolicies.yaml:networkpolicies:networkpolicies \
 	tests/httproutes.yaml:httproutes:httproutes \
 	tests/ingress-with-httproutes.yaml:ingress-with-httproutes:ingress-with-httproutes \
 	tests/keda.yaml:keda:keda \
 	tests/common-annotations.yaml:common-annotations:common-annotations \
 	tests/statefulset.yaml:statefulset:statefulset \
+	tests/daemonset.yaml:daemonset:daemonset \
 	docs/values-authors/examples/web.yaml:example-web:example-web \
 	docs/values-authors/examples/worker.yaml:example-worker:example-worker \
 	docs/values-authors/examples/cronjob.yaml:example-cronjob:example-cronjob \
 	docs/values-authors/examples/migration-hook.yaml:example-migration-hook:example-migration-hook \
-	docs/values-authors/examples/externalsecret.yaml:example-externalsecret:example-externalsecret
+	docs/values-authors/examples/externalsecret.yaml:example-externalsecret:example-externalsecret \
+	docs/values-authors/examples/direct-udp.yaml:example-direct-udp:example-direct-udp
 
 # Default target
 .DEFAULT_GOAL := help
@@ -378,19 +383,22 @@ generate-templates: lint-chart ## Generate templates for all test cases
 # Kubeconform
 # ============================================================================
 
+# raw.githubusercontent.com refuses downloads now and then on a shared CI runner. The
+# cache keeps every schema found, but never a 404: {{.Group}} asks the catalog for the
+# right directory at once, instead of trying one location per CRD group.
 kubeconform: generate-templates ## Validate generated manifests against the schema of the e2e cluster's Kubernetes (KIND_NODE_VERSION)
 	@echo "==> Running kubeconform..."
-	@docker run --rm \
+	@mkdir -p $(KUBECONFORM_CACHE)
+	@docker run --rm -u $$(id -u):$$(id -g) \
 		-v $(CURDIR):/work \
+		-v $(CURDIR)/$(KUBECONFORM_CACHE):/cache \
 		$(KUBECONFORM_IMAGE) \
+		-cache /cache \
 		-kubernetes-version $(patsubst v%,%,$(KIND_NODE_VERSION)) \
 		-strict \
 		-summary \
 		-schema-location default \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/external-secrets.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/gateway.networking.k8s.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/gateway.envoyproxy.io/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/keda.sh/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRDS_CATALOG_REF)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 		-output pretty \
 		/work/$(GENERATED_DIR)
 	@echo "==> Kubeconform validation passed!"
@@ -571,7 +579,7 @@ kind-envoy-gateway: kind-cluster ## Install only the Envoy Gateway SecurityPolic
 		crd/securitypolicies.gateway.envoyproxy.io --timeout=60s >/dev/null
 	@echo "    SecurityPolicy CRD established"
 
-e2e-dryrun: kind-cluster kind-keda kind-eso kind-gateway-api kind-envoy-gateway ## Send every TEST_CASES scenario to the API server as a server-side dry run (routes, StatefulSets, every kind)
+e2e-dryrun: kind-cluster kind-keda kind-eso kind-gateway-api kind-envoy-gateway ## Send every TEST_CASES scenario to the API server as a server-side dry run (routes, StatefulSets, DaemonSets, every kind)
 	@# A server-side dry run runs the API server's whole validation, the CRDs'
 	@# OpenAPI schemas and CEL rules included, and persists nothing. It sees what
 	@# kubeconform cannot: the rules between fields (a StatefulSet's rollingUpdate
@@ -729,6 +737,16 @@ e2e: kind-cluster kind-keda kind-eso check-helm-floor e2e-dryrun bound-sweep api
 	[ "$$(kubectl -n $$ns exec $$sts-0 -- cat /data/marker)" = "e2e" ] \
 		|| { echo "FAIL: the file written on the claim did not survive the pod's replacement"; exit 1; }; \
 	echo "    StatefulSet ready behind its headless Service; its claim kept the data across a pod replacement"; \
+	ds=$$rel-$(GLOBAL_CHART_NAME)-agent; \
+	kubectl -n $$ns rollout status ds/$$ds --timeout=180s >/dev/null \
+		|| { echo "FAIL: DaemonSet 'agent' never became ready (issue #215)"; kubectl -n $$ns get ds,pod -o wide; exit 1; }; \
+	nodes=$$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort); \
+	ready=$$(kubectl -n $$ns get pod -l app.kubernetes.io/component=agent \
+		-o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+		| sed -n 's/ True$$//p' | sort); \
+	[ -n "$$nodes" ] && [ "$$ready" = "$$nodes" ] \
+		|| { echo "FAIL: DaemonSet 'agent' tolerates every taint, so it has one ready pod per node. Nodes: $$nodes. Ready pods on: $$ready"; exit 1; }; \
+	echo "    DaemonSet has exactly one ready pod on every node"; \
 	[ "$$(kubectl -n $$ns get scaledobject $$rel-$(GLOBAL_CHART_NAME)-worker -o jsonpath='{.spec.maxReplicaCount}')" = "10" ] \
 		|| { echo "FAIL: ScaledObject missing or maxReplicaCount not rendered"; exit 1; }; \
 	[ "$$(kubectl -n $$ns get scaledobject $$rel-$(GLOBAL_CHART_NAME)-worker -o jsonpath='{.spec.scaleTargetRef.name}')" = "$$rel-$(GLOBAL_CHART_NAME)-worker" ] \

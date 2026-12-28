@@ -112,7 +112,8 @@ workloads:
     readinessProbe: map
     reloader: map
     secret: map
-    service: {annotations: map, extraPorts: [map]}
+    service: {annotations: map, extraPorts: [map], loadBalancerSourceRanges: [string]}
+    extraServices: {"*": {annotations: map, loadBalancerSourceRanges: [string], ports: [map]}}
     startupProbe: map
     updateStrategy: {rollingUpdate: map}
     volumeClaimTemplates: [{labels: map}]
@@ -150,6 +151,7 @@ httpRoutes: {"*": *httpRoute}
     parentRefs: [map]
     rules: [{backendRefs: [{service: map}]}]
 {{- end }}
+networkPolicies: {"*": {annotations: map, podSelector: map, policyTypes: list, ingress: list, egress: list}}
 {{- end }}
 
 {{/*
@@ -262,7 +264,8 @@ Called from validate.yaml. Emits nothing on success.
 {{/*
 The lists validateNullItems checks, each with the item fields it needs: a
 dotted path from the root of values (root), from every pod-spec owner (owner),
-or from a workload only (workload); `x[]` steps into every item of list x.
+or from a workload only (workload); `x[]` steps into every item of list x, `*`
+into every entry of a map of named entries.
 Every path must be a list of maps in valuesShape: the two answer different
 questions (a null field vs. a wrong type) over the same nodes, and
 `make null-sweep-preflight` (also run by `make null-sweep`) fails a path
@@ -283,19 +286,24 @@ owner:
 workload:
   volumeClaimTemplates: [name, size]
   service.extraPorts: [name, port, targetPort]
+  extraServices.*.ports: [name, port, targetPort]
   mountedConfigFiles.files: [name]
   mountedConfigFiles.bundles[].files: [name]
 {{- end }}
 
 {{/*
 rejectNullItems on the list at path (a list of keys, `x[]` stepping into every
-item of list x) under value. A missing or null node on the way is unset: it
+item of list x, `*` into every value of a map) under value. A missing or null node on the way is unset: it
 holds no list. Read only by validateNullItems.
 */}}
 {{- define "global-chart.rejectNullItemsAt" -}}
 {{- $args := . -}}
 {{- if not .path -}}
   {{- include "global-chart.rejectNullItems" (dict "list" .value "errCtx" .errCtx "required" .required) -}}
+{{- else if and (kindIs "map" .value) (eq (first .path) "*") -}}
+  {{- range $key, $item := .value -}}
+    {{- include "global-chart.rejectNullItemsAt" (dict "value" $item "path" (rest $args.path) "errCtx" (include "global-chart.childValuesPath" (list $args.errCtx $key)) "required" $args.required) -}}
+  {{- end -}}
 {{- else if kindIs "map" .value -}}
   {{- $key := trimSuffix "[]" (first .path) -}}
   {{- $ctx := include "global-chart.childValuesPath" (list .errCtx $key) -}}
@@ -313,7 +321,7 @@ holds no list. Read only by validateNullItems.
 Validate that all generated resource names are unique after truncation.
 Checks within each resource kind: workloads, CronJobs, Jobs (hooks),
 ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, SecretStores,
-TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes,
+TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes, NetworkPolicies,
 Roles and RoleBindings, the hook-prerequisite copies included.
 A kind's accumulator holds every name of that kind whatever derived it, because
 collisions cross sources: $cmNames carries the workload's own ConfigMap, its
@@ -322,11 +330,11 @@ workload named `<other>-md-cm-<file>` renders a ConfigMap under the very name
 another workload's mounted file does — two manifests, one name, neither
 invalid on its own.
 Note: the remaining per-workload resources (Service, SA, HPA, ScaledObject,
-PDB, NetworkPolicy) share the workload's own name, so the workload name
-check covers them. The one other name that can reach them is a StatefulSet's
-headless Service, a Service only: it goes in $svcNames with every rendered
-normal Service, so an entry named after it collides only when that entry
-renders a Service of its own (issue #222).
+PDB) share the workload's own name, so the workload name
+check covers them. The other names that can reach them are a StatefulSet's
+headless Service and an extra Service, generated or fixed (issue #381), Services
+only: they go in $svcNames with every rendered normal Service, so an entry named
+after one collides only when that entry renders a Service of its own (issue #222).
 Called from validate.yaml.
 */}}
 {{- define "global-chart.validateNameCollisions" -}}
@@ -349,8 +357,8 @@ Called from validate.yaml.
     {{- /* A StatefulSet's headless Service, <name>-headless, is a name another
            entry's own name can reach. It clashes only with a Service, so it goes
            in $svcNames beside the normal Services, not in $deployNames. */ -}}
-    {{- if eq (include "global-chart.serviceEnabled" (default (dict) $deploy.service)) "true" -}}
-      {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" $depFullname "owner" (printf "%s.service" (include "global-chart.deploymentValuesPath" $name))) -}}
+    {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" .name "owner" (printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) .path)) -}}
     {{- end -}}
     {{- if include "global-chart.isStatefulSet" $deploy -}}
       {{- include "global-chart.registerName" (dict "names" $svcNames "kind" "Service" "name" (include "global-chart.headlessServiceName" (dict "root" $root "deploymentName" $name)) "owner" (printf "%s (its headless Service)" (include "global-chart.deploymentValuesPath" $name))) -}}
@@ -546,6 +554,21 @@ Called from validate.yaml.
   {{- end -}}
 {{- end -}}
 
+{{- /* 5c. NetworkPolicies (trunc 63, issue #382): a networkPolicies key can be a
+       workload's, whose own NetworkPolicy then has the same name. Only the
+       policies that render count: a workload without one leaves its name free */ -}}
+{{- $npNames := dict -}}
+{{- range $name, $deploy := .Values.workloads -}}
+  {{- if and (eq (include "global-chart.deploymentEnabled" $deploy) "true") (default (dict) $deploy.networkPolicy).enabled -}}
+    {{- include "global-chart.registerName" (dict "names" $npNames "kind" "NetworkPolicy" "name" (include "global-chart.deploymentFullname" (dict "root" $root "deploymentName" $name)) "owner" (printf "%s.networkPolicy" (include "global-chart.deploymentValuesPath" $name))) -}}
+  {{- end -}}
+{{- end -}}
+{{- range $key, $np := .Values.networkPolicies -}}
+  {{- if not (kindIs "invalid" $np) -}}
+    {{- include "global-chart.registerName" (dict "names" $npNames "kind" "NetworkPolicy" "name" (include "global-chart.networkPolicyName" (dict "root" $root "key" $key)) "owner" (printf "networkPolicies.%s" $key)) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- /* 6. rbacs.roles (issue #122): the Role name is used verbatim, the RoleBinding
        drops a trailing -role, and the default <name>-sa is truncated — each can
        land on another entry's. The SA joins $saNames, against every other
@@ -731,7 +754,15 @@ let through. Two kinds of name are stricter, and only some releases render them:
 - a container name is a DNS-1123 label, so no dot. The fullname heads the
   container name of every enabled workload and of every root-level hook;
 - a Service name is a DNS-1035 label, so it also starts with a letter. The
-  fullname heads the name of every enabled workload's Service.
+  fullname heads the name of every enabled workload's Service, and of its extra
+  Services save those with a fixed name (issue #381).
+A StatefulSet's headless Service, the only one left with service.enabled false,
+is held to the leading letter only where the name can never be created, since
+the values install elsewhere: from 1.34 the feature gate
+RelaxedServiceNameValidation accepts a leading digit, by default from 1.36. The
+version counts only when it is the cluster's: an offline render carries that of
+the Helm binary, and lacks apiregistration.k8s.io/v1, which every API server
+serves and Helm's built-in set does not have.
 The constraint therefore depends on what the release renders — see
 docs/adr/0009-the-fullname-constraint-follows-what-the-release-renders.md. A
 cronjob-only release with a dotted name renders valid names today and keeps
@@ -741,14 +772,22 @@ the overrides. That also keeps helm-unittest's RELEASE-NAME default out of it.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateFullname" -}}
+{{- $root := . -}}
 {{- $fullname := include "global-chart.fullname" . -}}
 {{- $label := "" -}}
 {{- $service := "" -}}
+{{- $headless := "" -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
+    {{- if include "global-chart.isStatefulSet" $deploy -}}
+      {{- $headless = include "global-chart.deploymentValuesPath" $name -}}
+    {{- end -}}
     {{- $label = include "global-chart.deploymentValuesPath" $name -}}
-    {{- if eq (include "global-chart.serviceEnabled" (default (dict) $deploy.service)) "true" -}}
-      {{- $service = include "global-chart.deploymentValuesPath" $name -}}
+    {{- range (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- if .generatedName -}}
+        {{- $service = include "global-chart.deploymentValuesPath" $name -}}
+        {{- if not .primary -}}{{- $service = printf "%s.%s" $service .path -}}{{- end -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -760,6 +799,10 @@ Called from validate.yaml. Emits nothing on success.
 {{- end -}}
 {{- if and $service (regexMatch "^[0-9]" $fullname) -}}
   {{- fail (printf "The fullname %q starts with a digit, but %s renders a Service named after it, and a Service name is a DNS-1035 label, which starts with a letter. Set fullnameOverride to a name starting with a letter." $fullname $service) -}}
+{{- end -}}
+{{- $refuses := and (.Capabilities.APIVersions.Has "apiregistration.k8s.io/v1") (semverCompare "<1.34.0-0" .Capabilities.KubeVersion.Version) -}}
+{{- if and $headless $refuses (regexMatch "^[0-9]" $fullname) -}}
+  {{- fail (printf "The fullname %q starts with a digit, but %s renders a headless Service named after it, and Kubernetes %s takes only a DNS-1035 label as a Service name, which starts with a letter. Set fullnameOverride to a name starting with a letter." $fullname $headless .Capabilities.KubeVersion.Version) -}}
 {{- end -}}
 {{- end }}
 
@@ -906,13 +949,14 @@ Usage: {{- include "global-chart.validatePdbEvictions" (dict "deploy" $deploy "p
 Validate a NetworkPolicy port's endPort as the API server does (issue #271):
 endPort needs a numeric port, and may not be below it. The schema cannot
 compare two fields, so it accepts both, and the API server refused them only
-at apply. Ingress and egress rules alike; the rest of a rule renders verbatim.
+at apply. Ingress and egress rules alike, of a workload's networkPolicy and of
+a networkPolicies entry: errCtx is the values path of the policy itself; the rest of a rule renders verbatim.
 A rule or a port that is not a map is skipped: the schema rejects it, and
 passthroughYaml renders it as written. A string port is a name to the API server, a
 quoted number too; a string endPort is left to the API server, which refuses
 it as a type.
 Called from networkpolicy.yaml. Emits nothing on success.
-Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "errCtx" $errCtx) }}
+Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "errCtx" (printf "networkPolicies.%s" $key)) }}
 */}}
 {{- define "global-chart.validateNetworkPolicyPorts" -}}
 {{- $errCtx := .errCtx -}}
@@ -922,7 +966,7 @@ Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "err
     {{- $ports := (kindIs "map" $rule | ternary $rule dict).ports -}}
     {{- range $i, $port := (kindIs "slice" $ports | ternary $ports list) -}}
       {{- if eq (include "global-chart.isSet" (list $port "endPort")) "true" -}}
-        {{- $path := printf "%s.networkPolicy.%s[%d].ports[%d]" $errCtx $direction $r $i -}}
+        {{- $path := printf "%s.%s[%d].ports[%d]" $errCtx $direction $r $i -}}
         {{- $end := include "global-chart.printScalar" $port.endPort -}}
         {{- if ne (include "global-chart.isSet" (list $port "port")) "true" -}}
           {{- fail (printf "%s.endPort: %s is set without port, which the API server rejects: a range starts at a numeric port. Set port, or drop endPort." $path $end) -}}
@@ -981,27 +1025,34 @@ misconfiguration Kubernetes accepts in silence: the Service is created, the pod
 is Ready, and the port simply has no endpoints. It surfaces at request time, far
 from its cause. Numbers need no check — a numeric targetPort reaches a pod port
 whether or not the container declares it.
+A name of the right port and the wrong protocol gets no endpoints either. Only
+extraServices are held to it (issue #381): on `service` the same values install
+with 5.2.0, so failing there waits for a major.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateServiceTargetPorts" -}}
+{{- $root := . -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
-    {{- $svc := default (dict) $deploy.service -}}
-    {{- if eq (include "global-chart.serviceEnabled" $svc) "true" -}}
-      {{- $declared := dict -}}
-      {{- $errCtx := include "global-chart.deploymentValuesPath" $name -}}
-      {{- $svcCtx := dict "service" $svc -}}
-      {{- range (include "global-chart.containerPorts" $svcCtx | fromJsonArray) -}}
-        {{- $_ := set $declared .name true -}}
+    {{- $declared := dict -}}
+    {{- range (include "global-chart.containerPorts" $deploy | fromJsonArray) -}}
+      {{- $_ := set $declared .name .protocol -}}
+    {{- end -}}
+    {{- $known := keys $declared | sortAlpha | join ", " -}}
+    {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- $spec := $service.spec -}}
+      {{- $errCtx := printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) $service.path -}}
+      {{- if and $service.primary (kindIs "string" $spec.targetPort) (not (hasKey $declared (toString $spec.targetPort))) -}}
+        {{- fail (printf "%s.targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Use the port number, or a name one of the declared ports carries." $errCtx $spec.targetPort $known) -}}
       {{- end -}}
-      {{- $known := keys $declared | sortAlpha | join ", " -}}
-      {{- $targetPort := (include "global-chart.servicePrimaryPort" $svcCtx | fromJson).targetPort -}}
-      {{- if and (hasKey $svc "targetPort") (kindIs "string" $svc.targetPort) (not (hasKey $declared $targetPort)) -}}
-        {{- fail (printf "%s.service.targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Use the port number, or a name one of the declared ports carries." (include "global-chart.deploymentValuesPath" $name) $targetPort $known) -}}
-      {{- end -}}
-      {{- range $i, $port := (default (list) $svc.extraPorts) -}}
+      {{- range $i, $port := (default (list) (index $spec $service.portsKey)) -}}
         {{- if and (kindIs "string" $port.targetPort) (not (hasKey $declared $port.targetPort)) -}}
-          {{- fail (printf "%s.service.extraPorts[%d].targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Give it the port number instead, and it will be declared on the container under this name." $errCtx $i $port.targetPort $known) -}}
+          {{- fail (printf "%s.%s[%d].targetPort: names the port '%s', which no container port declares (declared: %s). A Service port whose targetPort names nothing gets no endpoints. Give it the port number instead, and it will be declared on the container under this name." $errCtx $service.portsKey $i $port.targetPort $known) -}}
+        {{- end -}}
+        {{- $protocol := include "global-chart.extraPortProtocol" $port -}}
+        {{- if and (not $service.primary) (kindIs "string" $port.targetPort) (ne $protocol (get $declared (toString $port.targetPort))) -}}
+          {{- /* not Breaking: extraServices is a new key (issue #381) */ -}}
+          {{- fail (printf "%s.%s[%d].targetPort: names the port '%s', which the container declares as %s, and this Service port is %s. Kubernetes matches a named port by protocol too, so it gets no endpoints. Set protocol: %s, or give the port number." $errCtx $service.portsKey $i $port.targetPort (get $declared $port.targetPort) $protocol (get $declared $port.targetPort)) -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}
@@ -1011,9 +1062,10 @@ Called from validate.yaml. Emits nothing on success.
 
 {{/*
 Validate the Service side of a workload's ports against what the API server
-rejects (issue #155): an extraPorts entry may not repeat a port name or a
-port+protocol pair of the primary port or of another entry, and may carry
-nodePort only on a NodePort or LoadBalancer Service.
+rejects (issue #155), on every Service workloadServices lists: a declared port
+may not repeat a port name or a port+protocol pair of another port of the same
+Service, and may carry nodePort only on a NodePort or LoadBalancer Service. The
+external-traffic fields are held to their Service types too (issue #381).
 
 A template fail, not the schema: the primary port's defaults live in
 servicePrimaryPort, an extra port's protocol in extraPortProtocol and the type
@@ -1024,37 +1076,121 @@ rendered.
 Called from validate.yaml. Emits nothing on success.
 */}}
 {{- define "global-chart.validateServicePorts" -}}
+{{- $root := . -}}
 {{- range $name, $deploy := .Values.workloads -}}
   {{- if eq (include "global-chart.deploymentEnabled" $deploy) "true" -}}
-    {{- $svc := default (dict) $deploy.service -}}
-    {{- if eq (include "global-chart.serviceEnabled" $svc) "true" -}}
-      {{- $errCtx := include "global-chart.deploymentValuesPath" $name -}}
-      {{- $type := include "global-chart.serviceType" $svc -}}
+    {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
+      {{- $spec := $service.spec -}}
+      {{- $errCtx := printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) $service.path -}}
+      {{- $typeCtx := dict "type" (include "global-chart.serviceType" $spec) "path" $service.path -}}
+      {{- range list "externalTrafficPolicy" "loadBalancerIP" "loadBalancerSourceRanges" -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" $errCtx "node" $spec "field" .) $typeCtx) -}}
+      {{- end -}}
+      {{- range $i, $cidr := (default (list) $spec.loadBalancerSourceRanges) -}}
+        {{- include "global-chart.rejectHostBits" (dict "errCtx" (printf "%s.loadBalancerSourceRanges[%d]" $errCtx $i) "cidr" $cidr) -}}
+      {{- end -}}
       {{- $portNames := dict -}}
       {{- $portNumbers := dict -}}
-      {{- range (include "global-chart.servicePorts" (dict "service" $svc) | fromJsonArray) -}}
+      {{- range (include "global-chart.servicePorts" (dict (ternary "service" "extraService" $service.primary) $spec) | fromJsonArray) -}}
         {{- $number := printf "%s/%s" (include "global-chart.printScalar" .port) .protocol -}}
         {{- if lt (int .index) 0 -}}
           {{- $_ := set $portNames .name "service.portName" -}}
           {{- $_ := set $portNumbers $number "service.port" -}}
           {{- continue -}}
         {{- end -}}
-        {{- $owner := printf "extraPorts[%d]" (int .index) -}}
-        {{- $entry := index $svc.extraPorts (int .index) -}}
-        {{- if and (eq (include "global-chart.isSet" (list $entry "nodePort")) "true") (not (has $type (list "NodePort" "LoadBalancer"))) -}}
-          {{- fail (printf "%s.service.%s.nodePort: set on a %s Service, which the API server rejects: only a NodePort or LoadBalancer Service takes a nodePort. Drop nodePort, or set service.type." $errCtx $owner $type) -}}
-        {{- end -}}
+        {{- $owner := printf "%s[%d]" $service.portsKey (int .index) -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.%s" $errCtx $owner) "node" (index $spec $service.portsKey (int .index)) "field" "nodePort") $typeCtx) -}}
         {{- if hasKey $portNames .name -}}
-          {{- fail (printf "%s.service.%s.name: '%s' repeats the port name of %s. The API server rejects two Service ports with one name." $errCtx $owner .name (get $portNames .name)) -}}
+          {{- fail (printf "%s.%s.name: '%s' repeats the port name of %s. The API server rejects two Service ports with one name." $errCtx $owner .name (get $portNames .name)) -}}
         {{- end -}}
         {{- if hasKey $portNumbers $number -}}
-          {{- fail (printf "%s.service.%s.port: %s repeats the port and protocol of %s. The API server rejects two Service ports with one port and protocol." $errCtx $owner $number (get $portNumbers $number)) -}}
+          {{- fail (printf "%s.%s.port: %s repeats the port and protocol of %s. The API server rejects two Service ports with one port and protocol." $errCtx $owner $number (get $portNumbers $number)) -}}
         {{- end -}}
         {{- $_ := set $portNames .name $owner -}}
         {{- $_ := set $portNumbers $number $owner -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail when a Service field that is set sits on a type that does not take it
+(issues #155, #381). The table below is the one home of which types take each
+field and of what the others do with it. "Set" is isSet where the API server
+rejects the field once present, and truthiness (emptyIsUnset) where "" or []
+is unset to it.
+Read only by validateServicePorts. Emits nothing on success.
+Params:
+  errCtx - values path of node; the field's path leads the message
+  node   - the map holding the field
+  field  - the field, a key of the table
+  type   - the Service's type, from serviceType
+  path   - the Service's key under the workload, from workloadServices
+*/}}
+{{- define "global-chart.requireServiceType" -}}
+{{- $external := list "NodePort" "LoadBalancer" -}}
+{{- $rejects := "which the API server rejects" -}}
+{{- $rule := index (dict
+      "externalTrafficPolicy" (dict "types" $external "noun" "externalTrafficPolicy" "effect" $rejects)
+      "loadBalancerIP" (dict "types" (list "LoadBalancer") "noun" "loadBalancerIP" "effect" "where it has no effect" "emptyIsUnset" true)
+      "loadBalancerSourceRanges" (dict "types" (list "LoadBalancer") "noun" "loadBalancerSourceRanges" "effect" $rejects "emptyIsUnset" true)
+      "nodePort" (dict "types" $external "noun" "a nodePort" "effect" $rejects)
+    ) .field -}}
+{{- $isSet := eq (include "global-chart.isSet" (list .node .field)) "true" -}}
+{{- if and $isSet (not (and $rule.emptyIsUnset (empty (index .node .field)))) (not (has .type $rule.types)) -}}
+  {{- $errCtx := required "requireServiceType: errCtx is required (the values path of node)" .errCtx -}}
+  {{- fail (printf "%s.%s: set on a %s Service, %s: only a %s Service takes %s. Drop %s, or set %s.type." $errCtx .field .type $rule.effect (join " or " $rule.types) $rule.noun .field .path) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail on a CIDR with bits set past its prefix length (198.51.100.7/24), which
+the schema's pattern cannot see and the API server refuses by default from
+Kubernetes 1.36 (feature gate StrictIPCIDRValidation). Older versions take it,
+and the chart fails there too: the range is ambiguous, the network or the one
+address, and the message gives both.
+An address is a list of groups, 8-bit decimal ones or 16-bit hexadecimal ones,
+"::" standing for the zeros that make eight. The groups are masked one by one,
+since Sprig has no bitwise operator.
+Anything else than an address and a prefix length, which only
+--skip-schema-validation lets through, is left to the API server.
+Read only by validateServicePorts. Emits nothing on success.
+Params:
+  errCtx - values path of the item; leads the message
+  cidr   - the item
+*/}}
+{{- define "global-chart.rejectHostBits" -}}
+{{- if regexMatch "^([0-9.]+|[0-9a-fA-F:]+)/[0-9]{1,3}$" .cidr -}}
+{{- $address := splitList "/" .cidr | first -}}
+{{- $prefix := .cidr | trimPrefix $address | trimPrefix "/" | int -}}
+{{- $v6 := contains ":" $address -}}
+{{- $width := ternary 16 8 $v6 -}}
+{{- $groups := splitList "." $address -}}
+{{- if $v6 -}}
+  {{- $halves := splitList "::" $address -}}
+  {{- $head := without (splitList ":" (first $halves)) "" -}}
+  {{- $tail := without (splitList ":" (join ":" (rest $halves))) "" -}}
+  {{- $zeros := list -}}
+  {{- range until (max 0 (sub 8 (add (len $head) (len $tail))) | int) -}}{{- $zeros = append $zeros "0" -}}{{- end -}}
+  {{- $groups = concat $head $zeros $tail -}}
+{{- end -}}
+{{- $network := list -}}
+{{- $hostBits := false -}}
+{{- range $i, $group := $groups -}}
+  {{- $value := int (ternary (printf "0x%s" $group) $group $v6) -}}
+  {{- $size := 1 -}}
+  {{- range until (sub $width (min $width (max 0 (sub $prefix (mul $i $width)))) | int) -}}{{- $size = mul $size 2 -}}{{- end -}}
+  {{- $past := mod $value $size -}}
+  {{- $hostBits = or $hostBits (ne (int $past) 0) -}}
+  {{- $network = append $network (printf (ternary "%x" "%d" $v6) (sub $value $past)) -}}
+{{- end -}}
+{{- if $hostBits -}}
+  {{- $networkAddress := join (ternary ":" "." $v6) $network -}}
+  {{- if $v6 -}}{{- $networkAddress = regexReplaceAll "(:0)+$" $networkAddress "::" -}}{{- end -}}
+  {{- /* not Breaking: loadBalancerSourceRanges is new (issue #381) */ -}}
+  {{- fail (printf "%s: %s has bits set past its prefix length, which Kubernetes rejects from 1.36. Write %s/%d for the network, or %s/%d for the one address." (required "rejectHostBits: errCtx is required (the values path of the item)" .errCtx) .cidr $networkAddress $prefix $address (ternary 128 32 $v6)) -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 

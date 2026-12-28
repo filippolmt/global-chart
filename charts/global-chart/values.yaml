@@ -8,7 +8,7 @@ global:
   # -- Global imagePullSecrets (used when workload/cronJob/hook doesn't specify its own)
   # @default -- `[]`
   imagePullSecrets: []
-  # -- Global labels applied to metadata.labels of ALL resources (not added to selector labels). The chart's own `app.kubernetes.io/*` and `helm.sh/chart` labels win over them, since the selectors are built from them; a per-resource label (podLabels) wins over both
+  # -- Global labels applied to metadata.labels of ALL resources (not added to selector labels). The chart's own `app.kubernetes.io/*` and `helm.sh/chart` labels win over them, since the selectors are built from them; a per-resource label (podLabels) wins over both. The Jobs and pods of a cronjob leave out `app.kubernetes.io/name` and `app.kubernetes.io/instance`, set here or not, so no workload selector matches them
   # @default -- `{}`
   commonLabels: {}
   # -- Global annotations applied to metadata.annotations of ALL resources (including pod templates). A per-resource annotation of the same name wins, empty string included. The `helm.sh/hook*` annotations the chart emits itself are ignored here
@@ -22,7 +22,7 @@ nameOverride: ""
 # -- Override the chart fullname
 fullnameOverride: ""
 
-# -- The workloads of the release (map of named entries, each a Deployment or a StatefulSet by `kind`). Each entry supports an `enabled` field (bool, default `true`) to skip rendering of the workload and all its sub-resources (Service, ConfigMap, Secret, ServiceAccount, HPA, mounted ConfigMaps, CronJobs, Hooks). An Ingress that references a disabled entry will fail with a clear error.
+# -- The workloads of the release (map of named entries, each a Deployment, a StatefulSet or a DaemonSet by `kind`). Each entry supports an `enabled` field (bool, default `true`) to skip rendering of the workload and all its sub-resources (Service, ConfigMap, Secret, ServiceAccount, HPA, mounted ConfigMaps, CronJobs, Hooks). An Ingress that references a disabled entry will fail with a clear error.
 # @default -- `{}` (empty map)
 workloads: {}
   # Example workload configuration:
@@ -30,7 +30,7 @@ workloads: {}
   #   # -- (bool) Enable or disable this workload and all its sub-resources (Service, ConfigMap, Secret, SA, HPA). Default: true
   #   enabled: true
   #
-  #   # -- Workload kind: Deployment (default) or StatefulSet (ADR 0020). Changing it on an installed entry replaces the workload
+  #   # -- Workload kind: Deployment (default), StatefulSet or DaemonSet (ADR 0020). Changing it on an installed entry replaces the workload
   #   kind: Deployment
   #
   #   # -- (int) Number of replicas to deploy
@@ -114,6 +114,33 @@ workloads: {}
   #     #     port: 8072
   #     #     targetPort: 8072
   #     #     appProtocol: http
+  #     # -- NodePort or LoadBalancer only: Cluster or Local (Local keeps the client's address)
+  #     externalTrafficPolicy: Local
+  #     # -- LoadBalancer only. Deprecated by Kubernetes in 1.24, provider-dependent
+  #     loadBalancerIP: 192.0.2.10
+  #     # -- LoadBalancer only: the client CIDRs let in
+  #     loadBalancerSourceRanges: [198.51.100.0/24]
+  #
+  #   # -- More Services over the same pods, each with its own type, annotations and
+  #   # ports, rendered as <workload fullname>-<key> even with service.enabled: false.
+  #   # Each port requires: name, port, targetPort, as in service.extraPorts.
+  #   # Takes the three external-traffic fields above too.
+  #   extraServices: {}
+  #   # extraServices:
+  #   #   stun:
+  #   #     type: LoadBalancer
+  #   #     externalTrafficPolicy: Local
+  #   #     ports:
+  #   #       - name: stun
+  #   #         port: 3478
+  #   #         targetPort: 3478
+  #   #         protocol: UDP
+  #   #   fixed:
+  #   #     name: database     # verbatim, for clients that need an exact host
+  #   #     ports:
+  #   #       - name: mysql
+  #   #         port: 3306
+  #   #         targetPort: 3306
   #
   #   # -- Resource requests & limits for pods
   #   resources:
@@ -197,8 +224,11 @@ workloads: {}
   #   # -- Max time in seconds for workload to make progress before considered failed
   #   progressDeadlineSeconds: 600
   #
-  #   # StatefulSet only (kind: StatefulSet). strategy and progressDeadlineSeconds above are Deployment only.
-  #   # -- StatefulSet update strategy: RollingUpdate (with an optional partition) or OnDelete
+  #   # StatefulSet only (kind: StatefulSet), but updateStrategy, a DaemonSet's too. strategy and
+  #   # progressDeadlineSeconds above are Deployment only. A DaemonSet takes no replicaCount,
+  #   # autoscaling, keda, pdb or topologySpreadConstraints.
+  #   # -- Update strategy: RollingUpdate or OnDelete. rollingUpdate takes partition on a StatefulSet,
+  #   # and on a DaemonSet maxUnavailable (default 1) or maxSurge, which needs maxUnavailable: 0
   #   updateStrategy:
   #     type: RollingUpdate
   #     rollingUpdate:
@@ -538,6 +568,21 @@ tcpRoutes: {}
 # picks must be UDP. An offline render needs
 # `--api-versions gateway.networking.k8s.io/v1/UDPRoute`.
 udpRoutes: {}
+
+# -- NetworkPolicies, one per entry, named `<fullname>-<key>`, for pods a
+# workload's own `networkPolicy` does not select: a default deny of the
+# namespace, several workloads, the pods of hooks and cronjobs. An entry present
+# is a policy rendered. Each entry: { annotations?, podSelector, policyTypes,
+# ingress?, egress? }. `podSelector` and `policyTypes` are required;
+# `podSelector: {}` selects every pod of the namespace, those the release does
+# not own included. Rules of a direction `policyTypes` does not list fail the
+# render. What a default deny does to hooks and to `helm test`: the root README,
+# *NetworkPolicies beyond one workload*.
+networkPolicies: {}
+  # Example:
+  # default-deny:
+  #   podSelector: {}
+  #   policyTypes: [Ingress]
 
 # -- CronJobs configuration (map of named cronJobs). Can also be defined inside workloads to inherit image, configMap, secret, SA.
 cronJobs: {}

@@ -2,6 +2,52 @@ suite: hook template tests
 templates:
   - templates/hook.yaml
 tests:
+  - it: should inherit from a DaemonSet as from any workload (issue #215)
+    release:
+      name: rel
+    set:
+      workloads:
+        agent:
+          kind: DaemonSet
+          image: { repository: myapp, tag: v2, pullPolicy: Always }
+          configMap:
+            LEVEL: info
+          serviceAccount:
+            create: false
+            name: agent-sa
+          nodeSelector:
+            kubernetes.io/os: linux
+          tolerations:
+            - operator: Exists
+          hooks:
+            post-upgrade:
+              migrate:
+                command: ["true"]
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: myapp:v2
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: rel-global-chart-agent-hook-config
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: agent-sa
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/os: linux
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - operator: Exists
+
   - it: should inherit a StatefulSet image and its map policy
     set:
       workloads:
@@ -2963,6 +3009,29 @@ tests:
           path: metadata.labels.team
           value: platform
         documentIndex: 1
+
+  # Only CronJob pods drop these two (issue #384): hook labels stay as the consumer sets them.
+  - it: should keep the name and instance labels global.commonLabels sets on a hook's pods
+    set:
+      global:
+        commonLabels:
+          app.kubernetes.io/name: global-chart
+          app.kubernetes.io/instance: RELEASE-NAME
+      hooks:
+        post-install:
+          migrate:
+            image: myapp:v1
+            command: ["./migrate.sh"]
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: hook
 
   # ====== Negative tests: fail/required paths ======
 
