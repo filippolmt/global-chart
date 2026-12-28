@@ -1,0 +1,5 @@
+# An empty networkPolicies entry: a null one is unset, {} lacks the required
+# fields. The schema rejects it first.
+# Expected fail substring: "networkPolicies.api.podSelector: missing"
+networkPolicies:
+  api: {}

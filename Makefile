@@ -143,6 +143,7 @@ TEST_CASES := \
 	tests/httproute-canary.yaml:httproute-canary:httproute-canary \
 	tests/httproute-filters.yaml:httproute-filters:httproute-filters \
 	tests/l4routes.yaml:l4routes:l4routes \
+	tests/networkpolicies.yaml:networkpolicies:networkpolicies \
 	tests/httproutes.yaml:httproutes:httproutes \
 	tests/ingress-with-httproutes.yaml:ingress-with-httproutes:ingress-with-httproutes \
 	tests/keda.yaml:keda:keda \

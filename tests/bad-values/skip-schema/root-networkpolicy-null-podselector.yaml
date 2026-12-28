@@ -1,0 +1,6 @@
+# A null podSelector is a missing one (issue #382).
+# Expected fail substring: "networkPolicies.api.podSelector: missing"
+networkPolicies:
+  api:
+    podSelector: null
+    policyTypes: [Ingress]

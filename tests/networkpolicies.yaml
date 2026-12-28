@@ -1,0 +1,94 @@
+# networkPolicies lint scenario (issue #382): a default deny of the whole
+# namespace, and the rules that open it again: one workload's through its own
+# networkPolicy, the rest through entries of the map.
+workloads:
+  web:
+    image: nginx:1.25
+    # the per-workload allow rule: it selects this workload's pods alone
+    networkPolicy:
+      enabled: true
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: ingress-nginx
+          ports:
+            - port: http
+  api:
+    image: nginx:1.25
+
+networkPolicies:
+  # {} also selects the pods of the namespace the release does not own
+  default-deny:
+    annotations:
+      example.com/owner: platform
+    podSelector: {}
+    policyTypes: [Ingress, Egress]
+  # DNS for every pod, pre-upgrade hooks included
+  allow-dns:
+    podSelector: {}
+    policyTypes: [Egress]
+    egress:
+      - ports:
+          - port: 53
+            protocol: UDP
+          - port: 53
+            protocol: TCP
+  # one policy on two workloads, with every kind of peer
+  internal:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: global-chart
+      matchExpressions:
+        - key: app.kubernetes.io/component
+          operator: In
+          values: [web, api]
+    policyTypes: [Ingress, Egress]
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: global-chart
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: [web]
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: monitoring
+              matchExpressions:
+                - key: tier
+                  operator: In
+                  values: [platform]
+          - ipBlock:
+              cidr: 10.0.0.0/8
+              except: [10.1.0.0/16]
+        ports:
+          - port: http
+          - port: 9000
+            endPort: 9100
+    egress:
+      - to:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: global-chart
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: [api]
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: databases
+              matchExpressions:
+                - key: tier
+                  operator: In
+                  values: [backend]
+          - ipBlock:
+              cidr: 10.2.0.0/16
+              except: [10.2.1.0/24]
+        ports:
+          - port: http
+          - port: 5432
+            endPort: 5433
+            protocol: TCP

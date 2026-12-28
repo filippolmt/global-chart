@@ -539,6 +539,21 @@ tcpRoutes: {}
 # `--api-versions gateway.networking.k8s.io/v1/UDPRoute`.
 udpRoutes: {}
 
+# -- NetworkPolicies, one per entry, named `<fullname>-<key>`, for pods a
+# workload's own `networkPolicy` does not select: a default deny of the
+# namespace, several workloads, the pods of hooks and cronjobs. An entry present
+# is a policy rendered. Each entry: { annotations?, podSelector, policyTypes,
+# ingress?, egress? }. `podSelector` and `policyTypes` are required;
+# `podSelector: {}` selects every pod of the namespace, those the release does
+# not own included. Rules of a direction `policyTypes` does not list fail the
+# render. What a default deny does to hooks and to `helm test`: the root README,
+# *NetworkPolicies beyond one workload*.
+networkPolicies: {}
+  # Example:
+  # default-deny:
+  #   podSelector: {}
+  #   policyTypes: [Ingress]
+
 # -- CronJobs configuration (map of named cronJobs). Can also be defined inside workloads to inherit image, configMap, secret, SA.
 cronJobs: {}
   # Example:

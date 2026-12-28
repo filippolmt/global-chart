@@ -1,0 +1,8 @@
+# Egress rules with a policyTypes that leaves Egress out (issue #382): the API
+# server accepts the policy and ignores them, so all egress stays open.
+# Expected fail substring: "networkPolicies.api.egress: set, but policyTypes does not list Egress"
+networkPolicies:
+  api:
+    podSelector: {}
+    policyTypes: [Ingress]
+    egress: [{ ports: [{ port: 443 }] }]

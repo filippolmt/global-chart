@@ -103,6 +103,11 @@ CronJobs:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- range $key, $np := .Values.networkPolicies }}
+{{- if not (kindIs "invalid" $np) }}
+{{- $npList = append $npList (printf "networkPolicies.%s" $key) }}
+{{- end }}
+{{- end }}
 {{- if $pdbList }}
 
 PodDisruptionBudgets:

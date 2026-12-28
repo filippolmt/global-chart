@@ -114,6 +114,7 @@ CANDIDATES = {
     "/properties/httpRoutes/propertyNames": NAMING_KEY,
     "/properties/tcpRoutes/propertyNames": NAMING_KEY,
     "/properties/udpRoutes/propertyNames": NAMING_KEY,
+    "/properties/networkPolicies/propertyNames": NAMING_KEY,
     "/properties/secretStores/propertyNames": NAMING_KEY,
     "/$defs/secretStore/properties/serviceAccount/properties/name": [SUBDOMAIN_253],
 }

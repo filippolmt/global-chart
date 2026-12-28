@@ -150,6 +150,7 @@ httpRoutes: {"*": *httpRoute}
     parentRefs: [map]
     rules: [{backendRefs: [{service: map}]}]
 {{- end }}
+networkPolicies: {"*": {annotations: map, policyTypes: list, ingress: list, egress: list}}
 {{- end }}
 
 {{/*
@@ -313,7 +314,7 @@ holds no list. Read only by validateNullItems.
 Validate that all generated resource names are unique after truncation.
 Checks within each resource kind: workloads, CronJobs, Jobs (hooks),
 ServiceAccounts, ConfigMaps, Secrets, ExternalSecrets, SecretStores,
-TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes,
+TriggerAuthentications, HTTPRoutes, TCPRoutes and UDPRoutes, NetworkPolicies,
 Roles and RoleBindings, the hook-prerequisite copies included.
 A kind's accumulator holds every name of that kind whatever derived it, because
 collisions cross sources: $cmNames carries the workload's own ConfigMap, its
@@ -322,7 +323,7 @@ workload named `<other>-md-cm-<file>` renders a ConfigMap under the very name
 another workload's mounted file does — two manifests, one name, neither
 invalid on its own.
 Note: the remaining per-workload resources (Service, SA, HPA, ScaledObject,
-PDB, NetworkPolicy) share the workload's own name, so the workload name
+PDB) share the workload's own name, so the workload name
 check covers them. The one other name that can reach them is a StatefulSet's
 headless Service, a Service only: it goes in $svcNames with every rendered
 normal Service, so an entry named after it collides only when that entry
@@ -543,6 +544,21 @@ Called from validate.yaml.
     {{- if not (kindIs "invalid" $route) -}}
     {{- include "global-chart.registerName" (dict "names" $routeNames "kind" $kind "name" (include "global-chart.gatewayRouteName" (dict "root" $root "key" $key)) "owner" (printf "%s.%s" $field $key)) -}}
     {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* 5c. NetworkPolicies (trunc 63, issue #382): a networkPolicies key can be a
+       workload's, whose own NetworkPolicy then has the same name. Only the
+       policies that render count: a workload without one leaves its name free */ -}}
+{{- $npNames := dict -}}
+{{- range $name, $deploy := .Values.workloads -}}
+  {{- if and (eq (include "global-chart.deploymentEnabled" $deploy) "true") (default (dict) $deploy.networkPolicy).enabled -}}
+    {{- include "global-chart.registerName" (dict "names" $npNames "kind" "NetworkPolicy" "name" (include "global-chart.deploymentFullname" (dict "root" $root "deploymentName" $name)) "owner" (printf "%s.networkPolicy" (include "global-chart.deploymentValuesPath" $name))) -}}
+  {{- end -}}
+{{- end -}}
+{{- range $key, $np := .Values.networkPolicies -}}
+  {{- if not (kindIs "invalid" $np) -}}
+    {{- include "global-chart.registerName" (dict "names" $npNames "kind" "NetworkPolicy" "name" (include "global-chart.networkPolicyName" (dict "root" $root "key" $key)) "owner" (printf "networkPolicies.%s" $key)) -}}
   {{- end -}}
 {{- end -}}
 
@@ -906,13 +922,14 @@ Usage: {{- include "global-chart.validatePdbEvictions" (dict "deploy" $deploy "p
 Validate a NetworkPolicy port's endPort as the API server does (issue #271):
 endPort needs a numeric port, and may not be below it. The schema cannot
 compare two fields, so it accepts both, and the API server refused them only
-at apply. Ingress and egress rules alike; the rest of a rule renders verbatim.
+at apply. Ingress and egress rules alike, of a workload's networkPolicy and of
+a networkPolicies entry: errCtx is the values path of the policy itself; the rest of a rule renders verbatim.
 A rule or a port that is not a map is skipped: the schema rejects it, and
 passthroughYaml renders it as written. A string port is a name to the API server, a
 quoted number too; a string endPort is left to the API server, which refuses
 it as a type.
 Called from networkpolicy.yaml. Emits nothing on success.
-Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "errCtx" $errCtx) }}
+Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "errCtx" (printf "networkPolicies.%s" $key)) }}
 */}}
 {{- define "global-chart.validateNetworkPolicyPorts" -}}
 {{- $errCtx := .errCtx -}}
@@ -922,7 +939,7 @@ Usage: {{- include "global-chart.validateNetworkPolicyPorts" (dict "np" $np "err
     {{- $ports := (kindIs "map" $rule | ternary $rule dict).ports -}}
     {{- range $i, $port := (kindIs "slice" $ports | ternary $ports list) -}}
       {{- if eq (include "global-chart.isSet" (list $port "endPort")) "true" -}}
-        {{- $path := printf "%s.networkPolicy.%s[%d].ports[%d]" $errCtx $direction $r $i -}}
+        {{- $path := printf "%s.%s[%d].ports[%d]" $errCtx $direction $r $i -}}
         {{- $end := include "global-chart.printScalar" $port.endPort -}}
         {{- if ne (include "global-chart.isSet" (list $port "port")) "true" -}}
           {{- fail (printf "%s.endPort: %s is set without port, which the API server rejects: a range starts at a numeric port. Set port, or drop endPort." $path $end) -}}

@@ -121,7 +121,6 @@ workloads.*.livenessProbe.terminationGracePeriodSeconds: never set
 workloads.*.networkPolicy.ingress[].from[].ipBlock: never set
 workloads.*.networkPolicy.ingress[].from[].namespaceSelector.matchExpressions: never set
 workloads.*.networkPolicy.ingress[].from[].podSelector: never set
-workloads.*.networkPolicy.ingress[].ports[].port: never string
 workloads.*.pdb.maxUnavailable: never string
 workloads.*.pdb.minAvailable: never string
 workloads.*.podSecurityContext: never set
