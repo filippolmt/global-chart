@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `make kind-argocd` prints the pods, events and logs of the Argo CD namespace
   when a rollout does not finish: CI timed out there twice in one day, the
   second time holding back the 6.0.0 release, and the log did not say why.
+- `make kind-argocd` pulls the Redis image from `mirror.gcr.io`, the same digest:
+  `public.ecr.aws`, which Argo CD's manifest names, answered CI with 429 Too
+  Many Requests. It fails when the manifest no longer names that image.
 
 ## [6.0.0] — 2026-12-28
 
