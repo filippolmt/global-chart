@@ -34,6 +34,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
   Create Roles, ServiceAccounts, and RoleBindings for fine-grained access control.
 - **Global values**
   `global.imageRegistry`, `global.imagePullSecrets`, `global.commonLabels`, `global.commonAnnotations` apply across all resources.
+  - The Jobs and pods of a cronjob carry the chart's labels and `global.commonLabels`, with `app.kubernetes.io/component` set to `<workload>-cron`, or `cron` at root scope. They never carry `app.kubernetes.io/name` or `app.kubernetes.io/instance`, so no workload selector matches them. The labels do not say which release a pod belongs to: with two releases in one namespace, add a label of your own to `global.commonLabels`
 - **Validation**
   JSON Schema Draft 2019-09 (`values.schema.json`) for input validation and IDE autocomplete. Name collision detection at render time, and a null `configMap` / `secret` value fails there, naming its values path.
 - **Out of scope**
@@ -714,7 +715,10 @@ Before denying traffic by default:
 
 - **`podSelector: {}` selects every pod of the namespace**, those the release
   does not own included. In a shared namespace, select the release's pods by
-  label instead.
+  label instead. The pods of its jobs carry neither `app.kubernetes.io/name` nor
+  `app.kubernetes.io/instance`: select them by `app.kubernetes.io/component`
+  (`<workload>-hook` and `<workload>-cron`, `hook` and `cron` at the root) or by
+  a label of `global.commonLabels`.
 - **Hooks run under a different set of policies than the workloads.** A
   `pre-install` hook runs before the release's policies exist. A `pre-upgrade`
   hook runs under those of the previous release: when that release denies
