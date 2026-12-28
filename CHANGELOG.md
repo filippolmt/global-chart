@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   `maxSurge`, a count or a percentage; the render fails unless exactly one is
   non-zero, Kubernetes' defaults of 1 and 0 included, so `maxSurge` needs
   `maxUnavailable: 0`. `hostNetwork`, `hostPID` and `hostPort` are not
-  available. Values that rendered before render the same.
+  available. Deployments and StatefulSets render as before.
 
 ### Changed
 
@@ -31,6 +31,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Under `--skip-schema-validation`, the message for `updateStrategy` on a
   Deployment names both kinds that take it: *a StatefulSet or DaemonSet field*
   (issue #215).
+
+### Fixed
+
+- **The Jobs and pods of every CronJob carry the chart's labels and
+  `global.commonLabels`** (issue #384), at both scopes. Until now only the
+  CronJob object had labels. The component is `<workload>-cron` at workload
+  scope and `cron` at root scope. `app.kubernetes.io/name` and
+  `app.kubernetes.io/instance` are left out, even when `global.commonLabels`
+  sets them, so these pods match no workload's Service, PodDisruptionBudget or
+  NetworkPolicy. The labels of the CronJob object, of hooks and of workloads do
+  not change. **Action:** a NetworkPolicy, or any other selector, that matches
+  your common labels starts to include these pods: check the ones you wrote
+  outside the chart, and the selectors in `networkPolicy` rules, before
+  upgrading.
 
 ### Tests
 

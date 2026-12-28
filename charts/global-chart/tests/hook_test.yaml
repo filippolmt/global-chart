@@ -3010,6 +3010,29 @@ tests:
           value: platform
         documentIndex: 1
 
+  # Only CronJob pods drop these two (issue #384): hook labels stay as the consumer sets them.
+  - it: should keep the name and instance labels global.commonLabels sets on a hook's pods
+    set:
+      global:
+        commonLabels:
+          app.kubernetes.io/name: global-chart
+          app.kubernetes.io/instance: RELEASE-NAME
+      hooks:
+        post-install:
+          migrate:
+            image: myapp:v1
+            command: ["./migrate.sh"]
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - isSubset:
+          path: spec.template.metadata.labels
+          content:
+            app.kubernetes.io/name: global-chart
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: hook
+
   # ====== Negative tests: fail/required paths ======
 
   # ====== dnsConfig NOT inherited in workload-scope hooks ======
