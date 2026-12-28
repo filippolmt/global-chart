@@ -17,8 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   unset or empty `policyTypes` is still derived from the rules, a listed
   direction without rules is still denied, and `egress: []` holds no rule.
   `networkPolicies` failed on this already; its message now says what each
-  remedy does to the traffic. Under `--skip-schema-validation`, a `policyTypes`
-  that is not a list fails too, naming its path.
+  remedy does to the traffic. Under `--skip-schema-validation`, a `policyTypes`,
+  `ingress` or `egress` that is not a list fails too, naming its path, even with
+  `enabled: false`: the schema rejects it there as well.
   **Migration**: drop the rules, or list the direction; the two do not have the
   same effect, see *Migration guide from 5.3.0*.
 

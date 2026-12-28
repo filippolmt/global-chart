@@ -103,7 +103,7 @@ workloads:
     keda: {annotations: map, triggers: [{authenticationRef: map}]}
     livenessProbe: map
     mountedConfigFiles: {files: [map], bundles: [{files: [map]}]}
-    networkPolicy: {policyTypes: list}
+    networkPolicy: {policyTypes: list, ingress: list, egress: list}
     pdb: map
     persistentVolumeClaimRetentionPolicy: map
     podAnnotations: map
