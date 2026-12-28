@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [Unreleased]
+
+### Tests
+
+- `make kind-argocd` prints the pods, events and logs of the Argo CD namespace
+  when a rollout does not finish: CI timed out there twice in one day, the
+  second time holding back the 6.0.0 release, and the log did not say why.
+
 ## [6.0.0] — 2026-12-28
 
 ### Changed

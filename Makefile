@@ -622,9 +622,18 @@ kind-argocd: kind-cluster ## Install Argo CD (core) into the e2e kind cluster
 		| KUBECONFIG=$(KIND_KUBECONFIG) kubectl apply -f - >/dev/null
 	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl apply -n $(ARGOCD_NAMESPACE) --server-side --force-conflicts \
 		-f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/core-install.yaml >/dev/null
-	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status statefulset/argocd-application-controller --timeout=300s >/dev/null
-	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status deploy/argocd-repo-server --timeout=300s >/dev/null
-	@KUBECONFIG=$(KIND_KUBECONFIG) kubectl -n $(ARGOCD_NAMESPACE) rollout status deploy/argocd-redis --timeout=300s >/dev/null
+	@# kubectl says only "timed out": the pods, events and logs say why (a slow pull, a crash)
+	@export KUBECONFIG=$(KIND_KUBECONFIG); \
+	for w in statefulset/argocd-application-controller deploy/argocd-repo-server deploy/argocd-redis; do \
+		kubectl -n $(ARGOCD_NAMESPACE) rollout status $$w --timeout=300s >/dev/null && continue; \
+		echo "FAIL: Argo CD: $$w did not roll out:"; \
+		kubectl -n $(ARGOCD_NAMESPACE) get pods -o wide; \
+		kubectl -n $(ARGOCD_NAMESPACE) get events --sort-by=.lastTimestamp; \
+		for p in $$(kubectl -n $(ARGOCD_NAMESPACE) get pods -o name); do \
+			echo "--- $$p"; kubectl -n $(ARGOCD_NAMESPACE) logs $$p --all-containers --prefix --tail=30; \
+		done; \
+		exit 1; \
+	done
 
 kind-delete: ## Delete the e2e kind cluster
 	@if [ -x "$(KIND)" ]; then $(KIND) delete cluster --name "$(KIND_CLUSTER)"; fi
