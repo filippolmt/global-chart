@@ -25,9 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   a default deny of the namespace, several workloads, the pods of hooks and
   cronjobs. An entry takes `annotations`, `podSelector`, `policyTypes`,
   `ingress` and `egress`. `podSelector` and `policyTypes` are required; a null
-  entry renders nothing. The render fails on rules of a direction
-  `policyTypes` does not list, on an `endPort` the API server refuses, and on a
-  key whose name is that of a workload's rendered NetworkPolicy.
+  entry renders nothing, and a `podSelector` that its nulls leave empty fails
+  under `--skip-schema-validation`, since an empty one picks every pod. The
+  render fails on rules of a direction `policyTypes` does not list, on an
+  `endPort` the API server refuses, and on a key whose name is that of a
+  workload's rendered NetworkPolicy.
   `workloads.<name>.networkPolicy` does not change. What a default deny does to
   hooks and to `helm test`: README, *NetworkPolicies beyond one workload*.
 - **Extra Services per workload** (issue #381): each
@@ -76,9 +78,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   reads the field table of all three kinds, nested fields included.
 - New scenario `tests/networkpolicies.yaml` (issue #382): a default deny of the
   namespace, beside a workload's own allow rule.
-- `make lint-release` no longer asks a Breaking entry for a template `fail`
-  whose message leads with a top-level values key the last release's schema
-  rejects: no values that rendered there can reach it (issue #382).
+- `make lint-release` no longer asks a Breaking entry for a new template `fail`
+  that no values the last release accepted can reach, when the comment directly
+  before it says why: `not Breaking: <reason>` (issues #215, #382). A marker
+  with no reason, or not directly before a `fail`, is a FAIL.
 - New scenarios `tests/extra-services.yaml` and
   `docs/values-authors/examples/direct-udp.yaml` (issue #381): HTTP through an
   `httpRoute` and STUN through an extra LoadBalancer Service, a fixed name and

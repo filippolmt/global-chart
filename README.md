@@ -8,7 +8,7 @@ The chart supports **multiple workloads** in a single release, each with indepen
 ## Chart scope at a glance
 
 - **Multi-workload support**
-  Define multiple independent workloads under `workloads.*`. Each gets its own Service, ConfigMap, Secret, ServiceAccount, HPA, PDB, and NetworkPolicy.
+  Define multiple independent workloads under `workloads.*`. Each gets its own Service, ConfigMap, Secret, ServiceAccount, NetworkPolicy and, except a DaemonSet, HPA and PDB.
 - **StatefulSets**
   `kind: StatefulSet` on a `workloads` entry renders a StatefulSet instead of a Deployment, with one claim per pod from `volumeClaimTemplates` and a headless governing Service (see [Stateful workloads](#stateful-workloads-kind-statefulset)). Everything else about the entry stays the same.
 - **DaemonSets**
@@ -764,8 +764,9 @@ Before denying traffic by default:
 
 - **`podSelector: {}` selects every pod of the namespace**, those the release
   does not own included. In a shared namespace, select the release's pods by
-  label instead. The pods of its jobs carry neither `app.kubernetes.io/name` nor
-  `app.kubernetes.io/instance`: select them by `app.kubernetes.io/component`
+  label instead. The pods of its cronjobs never carry `app.kubernetes.io/name`
+  and `app.kubernetes.io/instance`, those of its hooks only when
+  `global.commonLabels` sets them: select both by `app.kubernetes.io/component`
   (`<workload>-hook` and `<workload>-cron`, `hook` and `cron` at the root) or by
   a label of `global.commonLabels`.
 - **Hooks run under a different set of policies than the workloads.** A
@@ -874,7 +875,7 @@ The chart has multiple layers of testing:
 - **Schema navigation characterization** (`python3 tests/bad-values/check-schema-navigation.py --self-test`, also in `make lint-checks`): `tests/bad-values/schema_navigation.py` is the one schema walk of null-sweep, bound-sweep and scenario coverage, with two interpretations kept apart: the conservative types null-sweep and coverage read, and the source nodes whose bounds bound-sweep tries. The script pins both, on synthetic schemas and on `values.schema.json`, so a change to either reading, or a schema change that moves a pinned pointer, fails here; a probe breaks the walk once and expects the FAIL.
 - **Schema descriptions** (`make schema-descriptions`): Every property `values.schema.json` declares carries a non-empty `description`, the text an IDE or an LLM shows a *values author* where the field is. A property without one fails.
 - **Schema bounds** (`make schema-bounds`): Every integer `values.schema.json` accepts has a `maximum` (or a `const` or `enum`), none past ±(2⁵³-1), and a node that also takes the integer as a digit string bounds the digits of its `pattern`. Helm reads a values number as a float64, so a larger integer renders rounded (issue #250); the bound sweep cannot see a missing bound that a template `fail` shadows in every scenario.
-- **Release consistency** (`make lint-release`): `Chart.yaml`'s `version` is the CHANGELOG's last dated release while the top section is `[Unreleased]`, and the release that section names in a release PR. chart-releaser publishes whatever `Chart.yaml` carries, CHANGELOG or not. `make release VERSION=x.y.z` makes the release PR's edit, and refuses a version that keeps the major over a `### Removed` section. Templates that call `fail` more often than at the last release's tag need a `**Breaking: …**` entry in `[Unreleased]` (a fail that leads with a top-level key that release's schema rejects is not counted), and a Breaking entry its *Migration guide from <last release>*. A change to `charts/` or `tests/` since the merge-base with `RELEASE_BASE` (default `origin/main`; untracked files included) needs `[Unreleased]` to differ from the merge-base's: a test-only change is logged too, a dependency bump touches neither directory.
+- **Release consistency** (`make lint-release`): `Chart.yaml`'s `version` is the CHANGELOG's last dated release while the top section is `[Unreleased]`, and the release that section names in a release PR. chart-releaser publishes whatever `Chart.yaml` carries, CHANGELOG or not. `make release VERSION=x.y.z` makes the release PR's edit, and refuses a version that keeps the major over a `### Removed` section. Templates that call `fail` more often than at the last release's tag need a `**Breaking: …**` entry in `[Unreleased]` (a fail no values that release accepted can reach is not counted: the comment directly before it says why, `not Breaking: <reason>`), and a Breaking entry its *Migration guide from <last release>*. A change to `charts/` or `tests/` since the merge-base with `RELEASE_BASE` (default `origin/main`; untracked files included) needs `[Unreleased]` to differ from the merge-base's: a test-only change is logged too, a dependency bump touches neither directory.
 - **Manifest validation** (`make kubeconform`): Validates the generated resources against the schema of the Kubernetes version the kind cluster runs (`KIND_NODE_VERSION` in the `Makefile`), and the CRDs against the datreeio catalog at the commit `CRDS_CATALOG_REF` pins. It is in `make check`: the API server defaults fields the OpenAPI schema requires, so a server-side dry run accepts what kubeconform rejects (issue #282, `onPodConditions[].status`), and only kubeconform sees it.
 
   Benchmark (#282): `make kubeconform`, `generate-templates` included, took **8.6 s, 5.9 s, 5.9 s** (the first run with a cold Docker cache), beside **49 s** for the rest of `make check`. Tested at `6e5f0c8d8433c85f908f08381a9fa79c957dcfcf`; Linux `7.0.14-linuxkit`, aarch64, Helm **v4.3.1+gc0d08d0**. Timings are environment-specific, not a portable performance guarantee.

@@ -222,19 +222,20 @@ for the field and the rule it changed (ADR 0017 said "no `enum` on the
 
 **Text names a kind only where it holds for that kind alone.** A `fail`
 message, a schema description, NOTES or a comment that holds for every kind of
-a `workloads` entry says *workload* (GLOSSARY); *Deployment* or
-*StatefulSet* only where the text is true of that kind alone (`strategy`, the
-headless Service). The kind in a message comes from `workloadKind`. The
+a `workloads` entry says *workload* (GLOSSARY); *Deployment*,
+*StatefulSet* or *DaemonSet* only where the text is true of that kind alone
+(`strategy`, the headless Service, `updateStrategy.rollingUpdate.maxSurge`). The kind in a message comes from `workloadKind`. The
 helper names (`deploymentFullname`) and the schema `$defs` names keep theirs:
 they are not part of the values API (ADR 0023).
 
 **A rule that holds for every kind is tested on every kind.** A check or a
 render path that reads a `workloads` entry whatever its kind gets a suite
-case with `kind: StatefulSet` beside the Deployment one: the kind changes the
-template's branches, and a rule tested on one kind alone is assumed on the other
-(issue #216). `lint-templates`' every-kind rule holds the coarse half: a
-template that reads a `workloads` entry has one StatefulSet case at least.
-Which of its rules need the twin case is the review's call.
+case with `kind: StatefulSet` and one with `kind: DaemonSet` beside the
+Deployment one: the kind changes the template's branches, and a rule tested on
+one kind alone is assumed on the others (issue #216). `lint-templates`'
+every-kind rule holds the coarse half: a template that reads a `workloads`
+entry has one StatefulSet case at least. Which of its rules need a case on each
+kind is the review's call.
 
 **The path names the key that chose.** A `fail` leads with the values path
 "as precise as the caller knows it" (the `_validate-helpers.tpl` header): when
@@ -353,7 +354,11 @@ key.
 naming its replacement** (ADR 0022, issue #205). The rule covers the keys and
 formats a values author writes; a new `fail` on values that never worked, or
 a raised version floor, is a Breaking change with a migration guide and no
-deprecation. Skipping phase 1 takes an ADR of its own (ADR 0023).
+deprecation. A new `fail` that no values the last release accepted can reach,
+because it reads a key or a kind that is new, is not: the comment directly
+before it says so, `not Breaking: <reason>`, and `make lint-release` leaves it
+out of its count. One `fail` per rule: rules are not folded into one call to
+keep the count down. Skipping phase 1 takes an ADR of its own (ADR 0023).
 
 1. **Deprecated**, for at least one released minor: the key keeps working.
    `NOTES.txt` lists every values path that uses it and names the
