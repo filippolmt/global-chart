@@ -815,7 +815,8 @@ name it as a backend. `name` replaces the generated name verbatim, for a client
 that needs an exact host. A numeric `targetPort` is declared on the container.
 `externalTrafficPolicy` (NodePort or LoadBalancer), `loadBalancerIP` and
 `loadBalancerSourceRanges` (LoadBalancer) work on `service` as well, and fail
-the render on any other type. Kubernetes deprecated `loadBalancerIP` in 1.24:
+the render on any other type. A source range with bits set past its prefix
+length (`198.51.100.7/24`) fails too, naming the network address. Kubernetes deprecated `loadBalancerIP` in 1.24:
 some providers want an annotation instead.
 
 ## Local development

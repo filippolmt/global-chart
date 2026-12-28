@@ -93,7 +93,7 @@ CANDIDATES = {
     "/$defs/serviceAccount/properties/name/anyOf/1": [SUBDOMAIN_253],
     # DNS-1035 labels; "true" is one YAML reads as a boolean
     "/$defs/optionalServiceName/anyOf/2": ["a" * 63, "a-0", "true"],
-    # no host bits set: Kubernetes 1.37 refuses them, older versions do not, and a pattern cannot tell (the $defs says so)
+    # no host bits set: a pattern cannot see them, and a template fail refuses them (rejectHostBits)
     "/$defs/cidr/anyOf/0": ["0.0.0.0/0", "255.255.255.255/32"],
     "/$defs/cidr/anyOf/1": ["::/0", "::1/128", "1:2:3:4:5:6:7::/112", "::2:3:4:5:6:7:8/128", "1::3:4:5:6:7:8/128",
                             "1:2:3:4:5:6:7:8/128", "2001:DB8::/32"],

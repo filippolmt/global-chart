@@ -112,8 +112,8 @@ workloads:
     readinessProbe: map
     reloader: map
     secret: map
-    service: {annotations: map, extraPorts: [map]}
-    extraServices: {"*": {annotations: map, ports: [map]}}
+    service: {annotations: map, extraPorts: [map], loadBalancerSourceRanges: [string]}
+    extraServices: {"*": {annotations: map, loadBalancerSourceRanges: [string], ports: [map]}}
     startupProbe: map
     updateStrategy: {rollingUpdate: map}
     volumeClaimTemplates: [{labels: map}]
@@ -1059,17 +1059,12 @@ Called from validate.yaml. Emits nothing on success.
     {{- range $service := (include "global-chart.workloadServices" (dict "root" $root "deploymentName" $name "deploy" $deploy) | fromJsonArray) -}}
       {{- $spec := $service.spec -}}
       {{- $errCtx := printf "%s.%s" (include "global-chart.deploymentValuesPath" $name) $service.path -}}
-      {{- $external := list "NodePort" "LoadBalancer" -}}
       {{- $typeCtx := dict "type" (include "global-chart.serviceType" $spec) "path" $service.path -}}
-      {{- /* isSet where the API server rejects the field once present, truthiness where "" or [] is unset to it */ -}}
-      {{- if eq (include "global-chart.isSet" (list $spec "externalTrafficPolicy")) "true" -}}
-        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.externalTrafficPolicy" $errCtx) "field" "externalTrafficPolicy" "types" $external) $typeCtx) -}}
+      {{- range list "externalTrafficPolicy" "loadBalancerIP" "loadBalancerSourceRanges" -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" $errCtx "node" $spec "field" .) $typeCtx) -}}
       {{- end -}}
-      {{- if $spec.loadBalancerIP -}}
-        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.loadBalancerIP" $errCtx) "field" "loadBalancerIP" "types" (list "LoadBalancer") "effect" "where it has no effect") $typeCtx) -}}
-      {{- end -}}
-      {{- if $spec.loadBalancerSourceRanges -}}
-        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.loadBalancerSourceRanges" $errCtx) "field" "loadBalancerSourceRanges" "types" (list "LoadBalancer")) $typeCtx) -}}
+      {{- range $i, $cidr := (default (list) $spec.loadBalancerSourceRanges) -}}
+        {{- include "global-chart.rejectHostBits" (dict "errCtx" (printf "%s.loadBalancerSourceRanges[%d]" $errCtx $i) "cidr" $cidr) -}}
       {{- end -}}
       {{- $portNames := dict -}}
       {{- $portNumbers := dict -}}
@@ -1081,9 +1076,7 @@ Called from validate.yaml. Emits nothing on success.
           {{- continue -}}
         {{- end -}}
         {{- $owner := printf "%s[%d]" $service.portsKey (int .index) -}}
-        {{- if eq (include "global-chart.isSet" (list (index $spec $service.portsKey (int .index)) "nodePort")) "true" -}}
-          {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.%s.nodePort" $errCtx $owner) "field" "nodePort" "noun" "a nodePort" "types" $external) $typeCtx) -}}
-        {{- end -}}
+        {{- include "global-chart.requireServiceType" (merge (dict "errCtx" (printf "%s.%s" $errCtx $owner) "node" (index $spec $service.portsKey (int .index)) "field" "nodePort") $typeCtx) -}}
         {{- if hasKey $portNames .name -}}
           {{- fail (printf "%s.%s.name: '%s' repeats the port name of %s. The API server rejects two Service ports with one name." $errCtx $owner .name (get $portNames .name)) -}}
         {{- end -}}
@@ -1100,23 +1093,81 @@ Called from validate.yaml. Emits nothing on success.
 
 {{/*
 Fail when a Service field that is set sits on a type that does not take it
-(issues #155, #381): nodePort and externalTrafficPolicy want a NodePort or
-LoadBalancer Service, loadBalancerIP and loadBalancerSourceRanges a
-LoadBalancer one. The API server rejects the others and accepts loadBalancerIP
-anywhere, where it does nothing.
+(issues #155, #381). The table below is the one home of which types take each
+field and of what the others do with it. "Set" is isSet where the API server
+rejects the field once present, and truthiness (emptyIsUnset) where "" or []
+is unset to it.
 Read only by validateServicePorts. Emits nothing on success.
 Params:
-  errCtx - values path of the field; leads the message
-  field  - the field; noun: how the message calls it, the field when unset
+  errCtx - values path of node; the field's path leads the message
+  node   - the map holding the field
+  field  - the field, a key of the table
   type   - the Service's type, from serviceType
-  types  - the types that take the field
   path   - the Service's key under the workload, from workloadServices
-  effect - what the wrong type does with it; the API server's rejection when unset
 */}}
 {{- define "global-chart.requireServiceType" -}}
-{{- if not (has .type .types) -}}
-  {{- $errCtx := required "requireServiceType: errCtx is required (the values path of the field)" .errCtx -}}
-  {{- fail (printf "%s: set on a %s Service, %s: only a %s Service takes %s. Drop %s, or set %s.type." $errCtx .type (default "which the API server rejects" .effect) (join " or " .types) (default .field .noun) .field .path) -}}
+{{- $external := list "NodePort" "LoadBalancer" -}}
+{{- $rejects := "which the API server rejects" -}}
+{{- $rule := index (dict
+      "externalTrafficPolicy" (dict "types" $external "noun" "externalTrafficPolicy" "effect" $rejects)
+      "loadBalancerIP" (dict "types" (list "LoadBalancer") "noun" "loadBalancerIP" "effect" "where it has no effect" "emptyIsUnset" true)
+      "loadBalancerSourceRanges" (dict "types" (list "LoadBalancer") "noun" "loadBalancerSourceRanges" "effect" $rejects "emptyIsUnset" true)
+      "nodePort" (dict "types" $external "noun" "a nodePort" "effect" $rejects)
+    ) .field -}}
+{{- $isSet := eq (include "global-chart.isSet" (list .node .field)) "true" -}}
+{{- if and $isSet (not (and $rule.emptyIsUnset (empty (index .node .field)))) (not (has .type $rule.types)) -}}
+  {{- $errCtx := required "requireServiceType: errCtx is required (the values path of node)" .errCtx -}}
+  {{- fail (printf "%s.%s: set on a %s Service, %s: only a %s Service takes %s. Drop %s, or set %s.type." $errCtx .field .type $rule.effect (join " or " $rule.types) $rule.noun .field .path) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail on a CIDR with bits set past its prefix length (198.51.100.7/24), which
+the schema's pattern cannot see and the API server refuses by default from
+Kubernetes 1.36 (feature gate StrictIPCIDRValidation). Older versions take it,
+and the chart fails there too: the range is ambiguous, the network or the one
+address, and the message gives both.
+An address is a list of groups, 8-bit decimal ones or 16-bit hexadecimal ones,
+"::" standing for the zeros that make eight. The groups are masked one by one,
+since Sprig has no bitwise operator.
+Anything else than an address and a prefix length, which only
+--skip-schema-validation lets through, is left to the API server.
+Read only by validateServicePorts. Emits nothing on success.
+Params:
+  errCtx - values path of the item; leads the message
+  cidr   - the item
+*/}}
+{{- define "global-chart.rejectHostBits" -}}
+{{- if regexMatch "^([0-9.]+|[0-9a-fA-F:]+)/[0-9]{1,3}$" .cidr -}}
+{{- $address := splitList "/" .cidr | first -}}
+{{- $prefix := .cidr | trimPrefix $address | trimPrefix "/" | int -}}
+{{- $v6 := contains ":" $address -}}
+{{- $width := ternary 16 8 $v6 -}}
+{{- $groups := splitList "." $address -}}
+{{- if $v6 -}}
+  {{- $halves := splitList "::" $address -}}
+  {{- $head := without (splitList ":" (first $halves)) "" -}}
+  {{- $tail := without (splitList ":" (join ":" (rest $halves))) "" -}}
+  {{- $zeros := list -}}
+  {{- range until (max 0 (sub 8 (add (len $head) (len $tail))) | int) -}}{{- $zeros = append $zeros "0" -}}{{- end -}}
+  {{- $groups = concat $head $zeros $tail -}}
+{{- end -}}
+{{- $network := list -}}
+{{- $hostBits := false -}}
+{{- range $i, $group := $groups -}}
+  {{- $value := int (ternary (printf "0x%s" $group) $group $v6) -}}
+  {{- $size := 1 -}}
+  {{- range until (sub $width (min $width (max 0 (sub $prefix (mul $i $width)))) | int) -}}{{- $size = mul $size 2 -}}{{- end -}}
+  {{- $past := mod $value $size -}}
+  {{- $hostBits = or $hostBits (ne (int $past) 0) -}}
+  {{- $network = append $network (printf (ternary "%x" "%d" $v6) (sub $value $past)) -}}
+{{- end -}}
+{{- if $hostBits -}}
+  {{- $networkAddress := join (ternary ":" "." $v6) $network -}}
+  {{- if $v6 -}}{{- $networkAddress = regexReplaceAll "(:0)+$" $networkAddress "::" -}}{{- end -}}
+  {{- /* not Breaking: loadBalancerSourceRanges is new (issue #381) */ -}}
+  {{- fail (printf "%s: %s has bits set past its prefix length, which Kubernetes rejects from 1.36. Write %s/%d for the network, or %s/%d for the one address." (required "rejectHostBits: errCtx is required (the values path of the item)" .errCtx) .cidr $networkAddress $prefix $address (ternary 128 32 $v6)) -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 

@@ -1,0 +1,9 @@
+# As workload-extraservice-sourceranges-host-bits.yaml, an IPv6 range on the
+# primary Service (issue #381).
+# Expected fail substring: "workloads.relay.service.loadBalancerSourceRanges[0]: 2001:db8:ff00::/36 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 2001:db8:f000::/36 for the network"
+workloads:
+  relay:
+    image: nginx:1.25
+    service:
+      type: LoadBalancer
+      loadBalancerSourceRanges: ["2001:db8:ff00::/36"]

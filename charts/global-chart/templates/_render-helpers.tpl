@@ -861,7 +861,9 @@ already-declared port would buy nothing and risk a duplicate name, which the API
 server rejects. The protocol is part of the key because the same number under
 two protocols is a distinct port — TCP and UDP on 53 is the ordinary DNS shape.
 The primary port is declared with service.enabled false too, so an extra Service
-may target it by name.
+may target it by name. That is why this walks `service` and `extraServices`
+itself rather than through workloadServices, which leaves a disabled primary
+Service out, and builds the Services' names, for which it needs the release.
 Usage: {{ include "global-chart.containerPorts" $deploy | fromJsonArray }}
 Input: the workload.
 Numbers come back float64: see the file header.
@@ -897,10 +899,9 @@ Numbers come back float64: see the file header.
 {{/*
 The primary port of a workload's Service: the single home of its four
 defaults (`port` 80, `name` "http", `protocol` TCP, `targetPort` following the
-name). Consumed by service.yaml, containerPorts, validateServiceTargetPorts,
-validateServicePorts,
-resolveBackend and the connection test — every place that used to carry its own
-copy of one of them.
+name). Read by service.yaml, containerPorts, servicePorts (and through it by
+validateServicePorts and resolveBackend) and the connection test: every place
+that used to carry its own copy of one of them.
 
 The default targetPort follows the port's name, not the literal "http": with a
 custom portName and no targetPort, "http" would name a port nothing declares.
@@ -930,7 +931,9 @@ The Services a workload renders for its clients, as a JSON list: the primary
 one unless service.enabled is false, then each extraServices entry that is not
 empty, in key order (issue #381). The single home of that enumeration, read by
 service.yaml, NOTES.txt, validateFullname, validateNameCollisions,
-validateServiceTargetPorts and validateServicePorts. A StatefulSet's headless
+validateServiceTargetPorts and validateServicePorts. containerPorts is the one
+reader of extraServices that walks it itself: it declares the primary port of a
+disabled Service too (its header). A StatefulSet's headless
 Service is not here: it is the workload's own plumbing, with none of the
 fields a client-facing Service takes (ADR 0020). The caller tests
 deploymentEnabled.

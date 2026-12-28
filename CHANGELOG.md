@@ -48,8 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   on `service` and on every extra Service (issue #381). The first needs a
   NodePort or LoadBalancer Service, the other two a LoadBalancer one: on any
   other type they fail the render, `loadBalancerIP` too, which the API server
-  accepts and ignores. A source range must be a CIDR. They are never copied onto
-  a StatefulSet's headless Service.
+  accepts and ignores. A source range must be a CIDR, IPv4 or IPv6, with no bits set past
+  its prefix length: `198.51.100.7/24`, which Kubernetes rejects from 1.36, fails
+  the render naming the network and the single address to choose from. They are
+  never copied onto a StatefulSet's headless Service.
 
 ### Changed
 

@@ -395,7 +395,7 @@
       "items": { "$ref": "#/$defs/cidr" }
     },
     "cidr": {
-      "description": "An IPv4 or IPv6 range in CIDR notation, such as 198.51.100.0/24 or 2001:db8::/32. Two patterns, because Go regexp cannot parse an address: the IPv6 one lists the places `::` can take. An IPv4-mapped IPv6 address is not accepted. Bits set past the prefix length (198.51.100.7/24) pass here: a pattern cannot see them, and recent Kubernetes versions (1.37) reject them at apply, while older ones do not.",
+      "description": "An IPv4 or IPv6 range in CIDR notation, such as 198.51.100.0/24 or 2001:db8::/32. Two patterns, because Go regexp cannot parse an address: the IPv6 one lists the places `::` can take. An IPv4-mapped IPv6 address is not accepted. Bits set past the prefix length (198.51.100.7/24) pass the pattern and fail the render, which names the network address to write: Kubernetes rejects them from 1.36.",
       "type": "string",
       "anyOf": [
         { "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])$" },

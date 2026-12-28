@@ -2210,3 +2210,170 @@ tests:
             stun: { name: stun, ports: [{ name: stun, port: 3478, targetPort: 3478, protocol: UDP }] }
     asserts:
       - notFailedTemplate: {}
+
+  # ====== Host bits in a source range ======
+  - it: should accept a source range with no bits past its prefix length
+    set:
+      workloads:
+        relay:
+          image: nginx:1.25
+          service:
+            type: LoadBalancer
+            loadBalancerSourceRanges:
+              - "198.51.100.0/24"
+              - "0.0.0.0/0"
+              - "255.255.255.255/32"
+              - "198.51.100.128/25"
+              - "198.48.0.0/12"
+              - "::/0"
+              - "::1/128"
+              - "2001:db8::/32"
+              - "2001:DB8::/32"
+              - "1:2:3:4:5:6:7:8/128"
+              - "1:2:3:4:5:6:7::/112"
+              - "2001:db8:f000::/36"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: should fail on a source range with host bits, on the Service of a Deployment
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.0/24, 198.51.100.7/24] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[1]: 198.51.100.7/24 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.100.0/24 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on a source range with host bits, on an extra Service of a Deployment
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          extraServices: { stun: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.7/20], ports: [{ name: stun, port: 3478, targetPort: 3478 }] } }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.extraServices.stun.loadBalancerSourceRanges[0]: 198.51.100.7/20 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.96.0/20 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on a source range with host bits, on the Service of a StatefulSet
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.0/24, 198.51.100.7/24] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[1]: 198.51.100.7/24 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.100.0/24 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on a source range with host bits, on an extra Service of a StatefulSet
+    set:
+      workloads:
+        relay:
+          kind: StatefulSet
+          image: nginx:1.25
+          extraServices: { stun: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.7/20], ports: [{ name: stun, port: 3478, targetPort: 3478 }] } }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.extraServices.stun.loadBalancerSourceRanges[0]: 198.51.100.7/20 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.96.0/20 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on a source range with host bits, on the Service of a DaemonSet
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.0/24, 198.51.100.7/24] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[1]: 198.51.100.7/24 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.100.0/24 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on a source range with host bits, on an extra Service of a DaemonSet
+    set:
+      workloads:
+        relay:
+          kind: DaemonSet
+          image: nginx:1.25
+          extraServices: { stun: { type: LoadBalancer, loadBalancerSourceRanges: [198.51.100.7/20], ports: [{ name: stun, port: 3478, targetPort: 3478 }] } }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.extraServices.stun.loadBalancerSourceRanges[0]: 198.51.100.7/20 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.96.0/20 for the network, or 198.51.100.7/32 for the one address."
+
+  - it: should fail on the host bits of 192.0.2.1/0
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: [192.0.2.1/0] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 192.0.2.1/0 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 0.0.0.0/0 for the network, or 192.0.2.1/32 for the one address."
+
+  - it: should fail on the host bits of 192.0.2.1/31
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: [192.0.2.1/31] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 192.0.2.1/31 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 192.0.2.0/31 for the network, or 192.0.2.1/32 for the one address."
+
+  - it: should fail on the host bits of 2001:db8::1/32
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: ["2001:db8::1/32"] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 2001:db8::1/32 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 2001:db8::/32 for the network, or 2001:db8::1/128 for the one address."
+
+  - it: should fail on the host bits of 2001:db8:ff00::/36
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: ["2001:db8:ff00::/36"] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 2001:db8:ff00::/36 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 2001:db8:f000::/36 for the network, or 2001:db8:ff00::/128 for the one address."
+
+  - it: should fail on the host bits of ::1/0
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: ["::1/0"] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: ::1/0 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 0::/0 for the network, or ::1/128 for the one address."
+
+  - it: should fail on the host bits of 1:2:3:4:5:6:7:9/127
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: ["1:2:3:4:5:6:7:9/127"] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 1:2:3:4:5:6:7:9/127 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 1:2:3:4:5:6:7:8/127 for the network, or 1:2:3:4:5:6:7:9/128 for the one address."
+
+  - it: should fail on the host bits of 1::9/125
+    set:
+      workloads:
+        relay:
+          kind: Deployment
+          image: nginx:1.25
+          service: { type: LoadBalancer, loadBalancerSourceRanges: ["1::9/125"] }
+    asserts:
+      - failedTemplate:
+          errorMessage: "workloads.relay.service.loadBalancerSourceRanges[0]: 1::9/125 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 1:0:0:0:0:0:0:8/125 for the network, or 1::9/128 for the one address."

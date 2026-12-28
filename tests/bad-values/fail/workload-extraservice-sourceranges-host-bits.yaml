@@ -1,0 +1,12 @@
+# Bits set past the prefix length: the schema's pattern cannot see them, and
+# Kubernetes refuses them by default from 1.36 (issue #381).
+# Expected fail substring: "workloads.relay.extraServices.stun.loadBalancerSourceRanges[1]: 198.51.100.7/24 has bits set past its prefix length, which Kubernetes rejects from 1.36. Write 198.51.100.0/24 for the network"
+workloads:
+  relay:
+    image: nginx:1.25
+    extraServices:
+      stun:
+        type: LoadBalancer
+        loadBalancerSourceRanges: [203.0.113.0/24, 198.51.100.7/24]
+        ports:
+          - { name: stun, port: 3478, targetPort: 3478, protocol: UDP }
